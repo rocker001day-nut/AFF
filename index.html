@@ -3163,7 +3163,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         <div class="import-box revenue lazada">
           <span class="step-label">รายได้ 2</span>
           <h2>Lazada Affiliate</h2>
-          <p>นำเข้ารายได้ Lazada: ใช้วันที่จากคอลัมน์ B, ชื่อ SUP จาก AS (Sub ID 1) และรวมค่าคอมจาก W (Payout)</p>
+          <p>นำเข้ารายได้ Lazada: ใช้วันที่จากคอลัมน์ B, ชื่อ SUP จากหัวคอลัมน์ Sub ID 1 (ไฟล์ปัจจุบัน: AT) และรวมค่าคอมจาก W (Payout)</p>
           <input id="lazadaFile" type="file" accept=".xlsx,.xls,.csv">
           <label for="lazadaImportMode">วิธีรวมยอด</label>
           <select id="lazadaImportMode">
@@ -3957,7 +3957,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="app/campaign-sync.js?v=20261029-3"></script>
   <script src="app/campaign-import-store.js?v=20261112-1"></script>
-  <script src="app/affiliate-imports.js?v=20261112-1"></script>
+  <script src="app/affiliate-imports.js?v=20261205-1"></script>
   <script src="app/campaign-view-store.js?v=20261029-3"></script>
   <script>
     const rowsEl = document.getElementById("campaignRows");
@@ -7311,8 +7311,24 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return result.rows;
     }
 
+    function lazadaSupColumn(rows) {
+      // Lazada added Lazlive Session Id at AS, moving Sub ID 1 to AT.
+      // Read the header so older exports with Sub ID 1 at AS still work.
+      for (const row of rows.slice(0, 10)) {
+        const index = row.findIndex(value => cellText(value).replace(/[\s_]+/g, '').toLowerCase() === 'subid1');
+        if (index >= 0) {
+          let letters = '';
+          for (let column = index + 1; column > 0; column = Math.floor((column - 1) / 26)) {
+            letters = String.fromCharCode(65 + (column - 1) % 26) + letters;
+          }
+          return letters;
+        }
+      }
+      return 'AT';
+    }
+
     function groupLazadaRows(rows, includeZeroValues = false) {
-      const result = groupRowsByDateAndSup(rows, 'B', 'AS', 'W', 'ไม่ระบุ SUP', includeZeroValues);
+      const result = groupRowsByDateAndSup(rows, 'B', lazadaSupColumn(rows), 'W', 'ไม่ระบุ SUP', includeZeroValues);
       for (const [date, groups] of result.groupsByDate) {
         const merged = new Map();
         for (const group of groups) {
@@ -7383,7 +7399,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         }
 
         const { groupsByDate, fallbackDateRows } = groupLazadaRows(rows, mode === "replace");
-        if (!groupsByDate.size) throw new Error("ไม่พบค่าคอมในคอลัมน์ W สำหรับจัดกลุ่มตาม SUP AS (Sub ID 1)");
+        if (!groupsByDate.size) throw new Error("ไม่พบค่าคอมในคอลัมน์ W สำหรับจัดกลุ่มตาม SUP Sub ID 1 (ไฟล์ปัจจุบัน: AT)");
         const { groupsByDate: legacyGroupsByDate } = groupRowsByDateAndSup(rows, "B", "AR", "W");
         const result = await saveAffiliateGroupsByDate("Lazada", groupsByDate, legacyGroupsByDate, source);
         statusEl.textContent = `${importSummary(result)} · บันทึก Lazada บนคลาวด์แล้ว ${result.dates.length} วัน (${dateRangeLabel(result.dates)}) / ${result.totalSupGroups} กลุ่ม SUP: รวมรายได้ W ${money(result.totalIncome)} ตอนนี้แสดงวันแรก ${result.dates[0]}${fallbackDateRows ? ` (ข้าม ${fallbackDateRows} แถว เพราะวันที่ B ไม่ถูกต้อง)` : ""}`;
