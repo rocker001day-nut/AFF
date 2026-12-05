@@ -132,6 +132,27 @@ test('add mode never guesses that an existing N/Y amount belongs to the new repo
   assert.equal(result.rows.find(row => row.name === 'SUP-A').lazadaIncome, 10);
 });
 
+test('Lazada blocks the same file remapped from AS session ID to AT SUP without changing saved totals', () => {
+  const original = apply([], 'Lazada', [group(140.33, 3, 'N/A')]).rows;
+  original[0].name = 'edited display name';
+  original[0].shopeeIncome = 19;
+  original[0].adCost = 50;
+  const before = plain(original);
+  for (const mode of ['add', 'replace']) {
+    assert.throws(() => apply(original, 'Lazada', [group(100.11, 2), group(40.22, 1, 'SUP-B')], ids[0], mode), /SUP คนละชุด/);
+    assert.deepEqual(original, before);
+  }
+  assert.equal(apply(original, 'Lazada', [group(140.33, 3, 'N/A')]).skippedGroups, 1);
+  assert.equal(apply(original, 'Lazada', [group(100.11, 2)], ids[1]).appliedGroups, 1);
+});
+
+test('Lazada can retry a replacement file in add mode when zero-only SUPs are omitted', () => {
+  const original = apply([], 'Lazada', [group(10), group(0, 0, 'ZERO-SUP')], ids[0], 'replace').rows;
+  const result = apply(original, 'Lazada', [group(10)]);
+  assert.deepEqual(result.rows, original);
+  assert.equal(result.skippedGroups, 1);
+});
+
 test('DOM load/edit/save and normalization preserve history, Shopee cents and independent snapshots', () => {
   let rows = apply([], 'Shopee', [group(100.11, 2)]).rows;
   const nodes = [];
@@ -239,7 +260,7 @@ for (const platform of ['Shopee', 'Lazada']) {
     const mode = { value: 'add' };
     const names = ['csvToRows', 'readUploadRows', 'columnLettersToIndex', 'parseMoneyCell',
       'normalizeYear', 'formatDateParts', 'excelSerialDateToIso', 'parseOrderDateCell',
-      'cellText', 'groupRowsByDateAndSup', 'normalizeSupName', 'groupLazadaRows', 'platformFromRow',
+      'cellText', 'groupRowsByDateAndSup', 'normalizeSupName', 'lazadaSupColumn', 'groupLazadaRows', 'platformFromRow',
       'normalizeCampaignRow', 'saveAffiliateGroupsByDate', 'importAffiliateFile'];
     const ctx = context(names, {
       AffAffiliateImports: imports, document: { getElementById: () => mode },
@@ -252,7 +273,7 @@ for (const platform of ['Shopee', 'Lazada']) {
       const cells = Array(50).fill('');
       cells[0] = order;
       cells[platform === 'Shopee' ? 3 : 1] = '2026-11-12';
-      cells[platform === 'Shopee' ? 42 : 44] = 'SUP-A';
+      cells[platform === 'Shopee' ? 42 : 45] = 'SUP-A';
       cells[platform === 'Shopee' ? 30 : 22] = amount;
       return { name: 'report.csv', text: async () => cells.join(',') };
     };

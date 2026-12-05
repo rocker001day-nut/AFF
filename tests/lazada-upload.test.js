@@ -17,11 +17,11 @@ vm.runInContext([
 
 function reportRow(sup, payout, date = '2026-10-27 10:00:00') {
   const row = Array(50).fill('');
-  row[1] = date; row[22] = payout; row[43] = 'N'; row[44] = sup;
+  row[1] = date; row[22] = payout; row[43] = 'N'; row[44] = 'N/A'; row[45] = sup;
   return row;
 }
 
-test('Lazada upload calls the importer with B date, AS SUP and W payout', async () => {
+test('Lazada upload calls the importer with B date, AT SUP and W payout', async () => {
   context.readUploadRows = async () => [reportRow('SUP-A', 12.5), reportRow('SUP-B', 20), reportRow('SUP-A', 7.5)];
   let saved;
   context.saveAffiliateGroupsByDate = async (platform, groups) => {
@@ -36,17 +36,44 @@ test('Lazada upload calls the importer with B date, AS SUP and W payout', async 
   assert.equal(saved.find(group => group.supName === 'SUP-A').total, 20);
   assert.equal(saved.find(group => group.supName === 'SUP-B').total, 20);
   assert.equal(saved.some(group => group.supName === 'N'), false);
+  assert.equal(saved.some(group => group.supName === 'N/A'), false);
 });
 
-test('groups payouts by SUP and day, with a separate bucket for blank AS', () => {
-  const { groupsByDate, fallbackDateRows } = context.groupRowsByDateAndSup([
+test('groups payouts by SUP and day, with a separate bucket for blank AT', () => {
+  const { groupsByDate, fallbackDateRows } = context.groupLazadaRows([
     reportRow('A', 10), reportRow('A', 5), reportRow('B', 20), reportRow('', 3),
     reportRow('A', 7, '2026-10-28'), reportRow('A', 100, 'invalid')
-  ], 'B', 'AS', 'W');
+  ]);
   assert.equal(groupsByDate.get('2026-10-27').find(g => g.supName === 'A').total, 15);
   assert.equal(groupsByDate.get('2026-10-27').find(g => g.supName === 'ไม่ระบุ SUP').total, 3);
   assert.equal(groupsByDate.get('2026-10-28')[0].total, 7);
   assert.equal(fallbackDateRows, 1);
+});
+
+test('finds Sub ID 1 at AT in the current export and at AS in an older export', () => {
+  for (const index of [44, 45]) {
+    const header = Array(51).fill('');
+    header[1] = 'Fulfilled Time'; header[22] = 'Payout';
+    header[44] = 'Lazlive Session Id'; header[index] = 'Sub ID 1';
+    header[index + 1] = 'Sub ID 2';
+    const row = reportRow('', 12.34);
+    row[index] = 'ACTUAL-SUP'; row[index + 1] = 'NOT-SUP-1';
+    const result = context.groupLazadaRows([['Lazada report'], header, row]);
+    const groups = result.groupsByDate.get('2026-10-27');
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].supName, 'ACTUAL-SUP');
+    assert.equal(groups[0].total, 12.34);
+  }
+});
+
+test('recognizes Sub_ID1 variants and does not use Sub ID 2 for SUP', () => {
+  const header = Array(51).fill('');
+  header[44] = 'Lazlive Session Id'; header[45] = ' sub_id1 '; header[46] = 'Sub ID 2';
+  const row = reportRow('', 8);
+  row[46] = 'WRONG-SUP';
+  const groups = context.groupLazadaRows([header, row]).groupsByDate.get('2026-10-27');
+  assert.equal(groups[0].supName, 'ไม่ระบุ SUP');
+  assert.equal(groups[0].total, 8);
 });
 
 test('case variants of a SUP merge before saving and corrected payouts replace old amounts', () => {

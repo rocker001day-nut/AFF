@@ -68,6 +68,14 @@
     for (const row of rows) for (const entry of row._affiliateImports || []) {
       if (entry.platform === platform && entry.id === id) seen.add(entry.sup);
     }
+    // A corrected SUP column must not add a previously imported file under new names
+    // while its original totals remain on the old SUP rows.
+    const remappedLazadaFile = platform === "Lazada" && rows.some(row => (row._affiliateImports || [])
+      .some(entry => entry.platform === platform && entry.id === id &&
+        (entry.income !== 0 || entry.orders !== 0) && !groups.has(supKey(entry.sup))));
+    if (remappedLazadaFile) {
+      throw Error("ไฟล์ Lazada นี้เคยนำเข้าด้วย SUP คนละชุด กรุณาตรวจแก้ยอดเดิมก่อนอัปโหลดซ้ำ เพื่อป้องกันยอดซ้ำ");
+    }
     const replaced = new Set();
     let appliedGroups = 0;
     let skippedGroups = 0;
