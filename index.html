@@ -3178,7 +3178,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         <div class="import-box cost facebook">
           <span class="step-label">ต้นทุน 1</span>
           <h2>Facebook Ads</h2>
-          <p>นำเข้าค่าแอด: ใช้วันที่จากคอลัมน์ A, อ่านชื่อ SUP จาก C และรวมค่าแอดเข้าแถว SUP เดียวกัน</p>
+          <p>นำเข้าค่าแอด: ใช้วันที่จากคอลัมน์ A, อ่านชื่อ SUP จาก C หลังคำแรกที่คั่นด้วย _ หรือ - และรวมค่าแอดเข้าแถว SUP เดียวกัน</p>
           <input id="facebookSpendColumn" type="text" placeholder="คอลัมน์ค่าแอด เช่น D หรือเว้นว่างให้เดาอัตโนมัติ">
           <input id="facebookAdsFile" type="file" accept=".xlsx,.xls,.csv">
           <button class="btn upload" id="confirmFacebookAdsUpload" type="button">↑ ยืนยันอัปโหลด Facebook Ads</button>
@@ -7173,15 +7173,19 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, dateNF: "yyyy-mm-dd", defval: "" });
     }
 
-    function extractSupAfterUnderscore(value) {
+    function extractSupFromCampaignName(value) {
       const text = cellText(value);
       if (!text) return "";
-      const underscoreIndex = text.indexOf("_");
-      const afterUnderscore = underscoreIndex >= 0 ? text.slice(underscoreIndex + 1) : text;
-      return afterUnderscore
-        .split(" - ")[0]
-        .split("-")[0]
+      // Strip campaign labels before looking for a prefix separator, so a bare
+      // "SUP - shopee [TEAM]" remains a SUP rather than becoming "shopee".
+      const campaignName = text
+        .replace(/(?:\s*-+\s*|\s+)(?:shopee|lazada)(?=\s|\[|$).*$/i, "")
+        .replace(/\s*\[.*$/, "")
+        .replace(/-+\s*$/, "")
         .trim();
+      const separatorIndex = campaignName.search(/[_-]/);
+      const sup = separatorIndex >= 0 ? campaignName.slice(separatorIndex + 1) : campaignName;
+      return sup.split("-")[0].trim();
     }
 
     function detectSpendColumn(rows) {
@@ -7208,7 +7212,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
 
       const groups = new Map();
       rows.forEach((row) => {
-        const supName = extractSupAfterUnderscore(row[nameIndex]);
+        const supName = extractSupFromCampaignName(row[nameIndex]);
         const adCost = parseMoneyCell(row[spendIndex]);
         if (!supName || adCost === 0) return;
         if (!groups.has(supName)) {
@@ -7234,7 +7238,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       let fallbackDateRows = 0;
 
       rows.forEach((row) => {
-        const supName = extractSupAfterUnderscore(row[nameIndex]);
+        const supName = extractSupFromCampaignName(row[nameIndex]);
         const adCost = parseMoneyCell(row[spendIndex]);
         if (!supName || adCost === 0) return;
 
