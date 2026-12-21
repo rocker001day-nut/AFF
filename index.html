@@ -3098,6 +3098,42 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
 @media(max-width:600px) { #facebookPage .fb-panel { padding:19px; } .fb-filters { grid-template-columns:minmax(0,1fr); } .fb-actions .danger { margin-left:0; } .fb-item { padding:14px;gap:10px; } .fb-heading h2 { font-size:22px; } }
 
 </style>
+  <style>
+    #dashboardPage .aff-sort-bar { display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
+    #dashboardPage .aff-sort-bar input { flex:1 1 230px;min-width:0; }
+    .aff-sort-actions,.sort-controls,.aff-sort-info { display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
+    #dashboardPage .aff-sort-actions .btn,#dashboardPage #sortAgain { width:auto;font-size:13px;min-height:38px;padding:7px 13px; }
+    #dashboardPage .aff-sort-bar .search-meta { margin-left:auto;white-space:normal; }
+    #dashboardPage #sortLossRoi { color:var(--bad);border-color:color-mix(in srgb,var(--bad) 28%,var(--panel));background:color-mix(in srgb,var(--bad) 5%,var(--panel)); }
+    #dashboardPage #sortLossRoi[aria-pressed="true"] { color:white;background:#b42318;border-color:#b42318; }
+    #dashboardPage #sortOptions[aria-expanded="true"] { color:var(--accent-dark);border-color:var(--accent); }
+    #dashboardPage #sortPanel { border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px;background:var(--panel); }
+    #dashboardPage #sortPanel select,.sort-icon { width:auto;min-width:0;min-height:38px;font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:6px 9px; }
+    #dashboardPage .sort-controls label { display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted); }
+    #dashboardPage #sortPanel [hidden],#dashboardPage .aff-sort-actions [hidden],#dashboardPage .aff-sort-info [hidden],#campaignRows tr[hidden] { display:none!important; }
+    .sort-controls { gap:10px 18px;margin-bottom:12px; }
+    #sortRules { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:8px; }
+    .sort-rule { display:grid;align-items:center;grid-template-columns:24px minmax(0,1fr) minmax(0,1.2fr) 34px 34px;gap:6px;margin-bottom:6px;max-width:540px; }
+    .sort-rule > span { text-align:center;background:var(--bg);color:var(--accent-dark);border-radius:50%;font-size:13px;line-height:24px;font-weight:700; }
+    #dashboardPage #sortRules select { width:100%; }
+    .sort-icon { font-size:18px;line-height:1; }
+    .sort-icon:disabled { opacity:.36;cursor:default; }
+    .sort-icon:hover:not(:disabled) { color:var(--accent-dark);border-color:var(--accent); }
+    #dashboardPage #sortPanel #sortAdd { color:var(--accent-dark);font-weight:700;border-style:dashed;margin:5px 10px 0 0; }
+    .sort-tip,.aff-sort-info { color:var(--muted);font-size:12px;line-height:1.65; }
+    #sortEmpty { flex-basis:100%;color:var(--accent-dark);font-weight:700; }
+    #sortNote,#dashboardPage #sortAgain { margin-bottom:10px; }
+    #campaignRows td[data-ranking]::after { content:attr(data-ranking);display:block;font-size:11px;color:var(--accent-dark);line-height:1.4;white-space:normal;overflow-wrap:anywhere;margin:4px 0 0 23px;max-width:255px;text-align:left; }
+    @media(max-width:620px) {
+      #dashboardPage .aff-sort-bar input { flex-basis:100%;max-width:none; }
+      #dashboardPage .aff-sort-actions .btn { padding:6px 10px;font-size:12px; }
+      #dashboardPage #sortPanel { padding:10px; }
+      #dashboardPage .sort-controls label { width:100%;justify-content:space-between; }
+      #dashboardPage #sortRules select { font-size:12px;padding-inline:4px; }
+      .sort-rule { grid-template-columns:20px minmax(0,1fr) minmax(0,1.2fr) 30px 30px;gap:3px; }
+      .sort-tip { display:block;margin-top:6px; }
+    }
+  </style>
 </head>
 <body>
   <header>
@@ -3293,9 +3329,48 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         <div class="chart-empty" id="dailyChartEmpty" hidden>ยังไม่มีข้อมูลสำหรับช่วงวันที่นี้</div>
       </div>
 
-      <div class="search-bar">
-        <input id="campaignSearch" type="search" placeholder="ค้นหาชื่อแคมเปญ / SUP">
-        <div class="search-meta" id="searchMeta">แสดงทั้งหมด</div>
+      <div class="search-bar aff-sort-bar">
+        <input id="campaignSearch" type="search" placeholder="ค้นหาชื่อแคมเปญ / SUP" aria-label="ค้นหาชื่อแคมเปญ / SUP">
+        <div class="aff-sort-actions">
+          <button type="button" class="btn" id="sortLossRoi" aria-pressed="false">ขาดทุนสูง + ROI ต่ำ</button>
+          <button type="button" class="btn" id="sortOptions" aria-controls="sortPanel" aria-expanded="false">เรียงหลายค่า ▾</button>
+          <button type="button" class="btn" id="sortClear" hidden>ล้างเกณฑ์</button>
+        </div>
+        <div class="search-meta" id="searchMeta" role="status">แสดงทั้งหมด</div>
+      </div>
+      <section id="sortPanel" aria-label="เลือกเกณฑ์จัดอันดับ" hidden>
+        <div class="sort-controls">
+          <label>วิธีเรียง
+            <select id="sortMethod">
+              <option value="priority">เรียงตามลำดับ</option>
+              <option value="rank">รวมอันดับเท่ากันทุกค่า</option>
+            </select>
+          </label>
+          <label>แสดง
+            <select id="sortScope">
+              <option value="all">ทุกสถานะ</option>
+              <option value="loss">เฉพาะขาดทุน</option>
+              <option value="win">เฉพาะกำไร</option>
+            </select>
+          </label>
+          <label id="sortLimitLabel" hidden>ต้องติดทุกเกณฑ์
+            <select id="sortLimit">
+              <option value="0">ทุกอันดับ</option>
+              <option value="5">5 อันดับแรก</option>
+              <option value="10">10 อันดับแรก</option>
+              <option value="20">20 อันดับแรก</option>
+              <option value="50">50 อันดับแรก</option>
+            </select>
+          </label>
+        </div>
+        <div id="sortRules"></div>
+        <select id="sortAdd" aria-label="เพิ่มเกณฑ์จัดอันดับ"></select>
+        <span class="sort-tip">เพิ่มได้จากหัวตาราง · เปลี่ยนเฉพาะตารางและยอดรวมท้ายตาราง</span>
+      </section>
+      <div class="aff-sort-info">
+        <span id="sortEmpty" role="status" hidden></span>
+        <span id="sortNote" aria-live="polite" hidden></span>
+        <button class="btn" id="sortAgain" type="button" hidden>จัดอันดับใหม่</button>
       </div>
 
       <div class="table-wrap">
@@ -3959,6 +4034,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <script src="app/campaign-import-store.js?v=20261112-1"></script>
   <script src="app/affiliate-imports.js?v=20261205-1"></script>
   <script src="app/campaign-view-store.js?v=20261029-3"></script>
+  <script src="app/campaign-ranking.js?v=20261221-1"></script>
   <script>
     const rowsEl = document.getElementById("campaignRows");
     const campaignTotalsRow = document.getElementById("campaignTotalsRow");
@@ -7760,50 +7836,58 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return 0;
     }
 
-    function resetSortHeaderLabels() {
-      document.querySelectorAll("[data-sort-key]").forEach((button) => {
-        button.classList.remove("active");
-        button.textContent = `${button.dataset.sortLabel} ↕`;
-      });
-      if (!tableSort.key) return;
-      const activeButton = document.querySelector(`[data-sort-key="${tableSort.key}"]`);
-      if (!activeButton) return;
-      activeButton.classList.add("active");
-      if (tableSort.key === "status") {
-        activeButton.textContent = tableSort.direction === "asc"
-          ? "สถานะ คุ้มก่อน"
-          : "สถานะ ขาดทุนก่อน";
-        return;
-      }
-      activeButton.textContent = tableSort.direction === "desc"
-        ? `${activeButton.dataset.sortLabel} สูงสุดก่อน`
-        : `${activeButton.dataset.sortLabel} ต่ำสุดก่อน`;
+    function matchesCampaignFilters(row, result, query) {
+      if (!rowMatchesViewMode(row) || (query && !row.name.toLowerCase().includes(query))) return false;
+      if (tableSort.scope === "loss") return statusRank(result || calculate(rowForViewMode(row))) === 2;
+      if (tableSort.scope === "win") return (result || calculate(rowForViewMode(row))).profit > 0;
+      return true;
     }
 
     function applyTableSort() {
       if (!tableSort.key) return;
+      const rules = [tableSort, ...(tableSort.more || [])];
+      const combined = tableSort.method === "rank";
+      const query = combined ? searchQuery.trim().toLowerCase() : "";
       const rowData = getRowsFromDom();
       const rows = [...rowsEl.querySelectorAll("tr")].map((tr, index) => {
         const row = rowData[index];
         const viewRow = rowForViewMode(row);
         const result = calculate(viewRow);
+        const live = liveFirstRank(row);
+        const values = rules.map(({key}) => {
+          const value = sortableRowValue(row, result, key);
+          // The same profit in satang or ROI to two decimals should tie.
+          if (key === "profit" || key === "roi") return Math.round(value * 100);
+          return value;
+        });
         return {
-          tr,
-          row,
-          result,
-          value: sortableRowValue(row, result, tableSort.key)
+          tr, row, live, values,
+          included: !combined || (live !== 0 && matchesCampaignFilters(row, result, query)
+            && AffCampaignRanking.eligible(result, viewRow, rules))
         };
       });
-      rows
-        .sort((a, b) => {
-          const liveDiff = liveFirstRank(a.row) - liveFirstRank(b.row);
-          if (liveDiff) return liveDiff;
-          const diff = tableSort.direction === "desc"
-            ? b.value - a.value
-            : a.value - b.value;
-          return diff || a.row.name.localeCompare(b.row.name, "th");
-        })
-        .forEach((item) => rowsEl.appendChild(item.tr));
+      if (combined) {
+        AffCampaignRanking.rank(rows.filter(item => item.included), rules);
+        const labels = rules.map(({key}) => key === "profit" && tableSort.scope === "loss"
+          ? "ขาดทุน" : document.querySelector(`[data-sort-key="${key}"]`).dataset.sortLabel);
+        for (const item of rows) {
+          const show = item.included && (!tableSort.limit || item.ranks.every(n => n <= tableSort.limit));
+          item.tr._rankLabel = show ? item.ranks.map((n, i) => labels[i] + " #" + n).join(" · ") : "";
+        }
+      }
+      rows.sort((a, b) => {
+        if (combined) {
+          if (a.included !== b.included) return a.included ? -1 : 1;
+          if (!a.included) return 0;
+          if (a.score !== b.score) return a.score - b.score;
+        } else if (a.live !== b.live) return a.live - b.live;
+        // Resolve equal sums using the chosen priority, then the SUP name.
+        for (let i = 0; i < rules.length; i++) {
+          const diff = a.values[i] - b.values[i];
+          if (diff) return rules[i].direction === "desc" ? -diff : diff;
+        }
+        return a.row.name.localeCompare(b.row.name, "th");
+      }).forEach(item => rowsEl.appendChild(item.tr));
     }
 
     function keepLiveFirst() {
@@ -7814,7 +7898,8 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         index
       }));
       rows
-        .sort((a, b) => liveFirstRank(a.row) - liveFirstRank(b.row) || a.index - b.index)
+        .sort((a, b) => liveFirstRank(a.row) - liveFirstRank(b.row)
+          || (a.tr._originalOrder ?? a.index) - (b.tr._originalOrder ?? b.index))
         .forEach((item) => rowsEl.appendChild(item.tr));
     }
 
@@ -7874,24 +7959,38 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
 
     function applySearchFilter(rows = getRowsFromDom()) {
       const query = searchQuery.trim().toLowerCase();
+      const ranked = tableSort.method === "rank";
+      const filtered = query || ranked || tableSort.scope === "loss" || tableSort.scope === "win";
       let visibleCount = 0;
-      let totalCount = 0;
       let modeCount = 0;
       rowsEl.querySelectorAll("tr").forEach((tr, index) => {
-        totalCount += 1;
         const row = rows[index];
-        const campaignName = tr.querySelector('[name="name"]').value.toLowerCase();
-        const modeVisible = rowMatchesViewMode(row);
-        if (modeVisible) modeCount += 1;
-        const isVisible = modeVisible && (!query || campaignName.includes(query));
+        if (rowMatchesViewMode(row)) modeCount++;
+        const isVisible = ranked ? Boolean(tr._rankLabel)
+          : matchesCampaignFilters(row, null, query);
+        if (ranked || tr._rankLabel) {
+          const cell = tr.querySelector(".campaign-name-cell");
+          if (ranked && isVisible) cell.dataset.ranking = tr._rankLabel;
+          else {
+            delete cell.dataset.ranking;
+            delete tr._rankLabel;
+          }
+        }
         tr.hidden = !isVisible;
-        if (isVisible) visibleCount += 1;
+        if (isVisible) visibleCount++;
       });
-      document.getElementById("searchMeta").textContent = query
+      const empty = document.getElementById("sortEmpty");
+      empty.hidden = visibleCount > 0 || !filtered;
+      if (!empty.hidden) {
+        empty.textContent = !modeCount ? "ไม่มีข้อมูลในช่วงวันที่และแพลตฟอร์มที่เลือก"
+          : ranked && tableSort.limit ? "ไม่มี SUP ที่ติดทุกเกณฑ์พร้อมกัน ลองเลือก “ทุกอันดับ” ในเมนูเรียงหลายค่า"
+          : "ไม่มีรายการตรงตามเงื่อนไข ลองเปลี่ยนคำค้นหาหรือล้างเกณฑ์";
+      }
+      document.getElementById("searchMeta").textContent = filtered
         ? `พบ ${visibleCount} / ${modeCount} แถว (${viewModeLabel()})`
         : currentViewMode === "all"
           ? "แสดงทั้งหมด"
-          : `แสดง ${modeCount} / ${totalCount} แถว (${viewModeLabel()})`;
+          : `แสดง ${modeCount} / ${rows.length} แถว (${viewModeLabel()})`;
       updateCampaignTotalsRow(rows);
     }
 
@@ -7967,6 +8066,10 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         tr.className = platformClass(correctedPlatform);
       });
       applySearchFilter(rows);
+      if (tableSort.method === "rank" && options.persist && !shouldReorder) {
+        // Do not move rows during edits, blur, or Copy.
+        document.getElementById("sortAgain").hidden = false;
+      }
 
       const totalRoi = totalCost > 0 ? totalProfit / totalCost * 100 : 0;
       document.getElementById("sumProfit").textContent = money(totalProfit);
@@ -8010,6 +8113,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     function addRow(row = {}) {
       const originalSupParts = AffDashboardVisuals.splitSupName(row.name);
       const tr = document.createElement("tr");
+      tr._originalOrder = addRow.nextOrder = (addRow.nextOrder || 0) + 1;
       if (Array.isArray(row._affiliateImports) && row._affiliateImports.length) {
         tr._affiliateImports = row._affiliateImports.map(entry => ({ ...entry }));
       }
@@ -8151,6 +8255,9 @@ function exportExcel() {
 
     document.getElementById("addRow").addEventListener("click", () => {
       if (isRangeView) return;
+      if (tableSort.scope === "loss" || tableSort.scope === "win" || tableSort.method === "rank") {
+        document.getElementById("sortClear").click();
+      }
       addRow({
         platform: "Shopee",
         name: "",
@@ -8185,6 +8292,10 @@ function exportExcel() {
 
     document.getElementById("campaignSearch").addEventListener("input", (event) => {
       searchQuery = event.target.value;
+      if (tableSort.method === "rank") {
+        applyTableSort();
+        document.getElementById("sortAgain").hidden = true;
+      }
       applySearchFilter();
     });
 
@@ -8192,19 +8303,10 @@ function exportExcel() {
       button.addEventListener("click", () => setViewMode(button.dataset.viewMode));
     });
 
-    document.querySelectorAll("[data-sort-key]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const key = button.dataset.sortKey;
-        const defaultDirection = key === "status" ? "asc" : "desc";
-        tableSort = {
-          key,
-          direction: tableSort.key === key
-            ? (tableSort.direction === "desc" ? "asc" : "desc")
-            : defaultDirection
-        };
-        resetSortHeaderLabels();
-        updateAll({ reorder: true });
-      });
+    AffCampaignRanking.bind((nextSort) => {
+      tableSort = nextSort;
+      reorderTableRows();
+      applySearchFilter();
     });
 
     dateInput.addEventListener("change", async (event) => {
