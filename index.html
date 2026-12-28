@@ -7084,7 +7084,24 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         showCampaignSyncStatus();
         throw Error("จำข้อมูลไว้ในเครื่องแล้ว แต่ยังไม่ขึ้นคลาวด์ กรุณาเข้าสู่ระบบ Google");
       }
-      campaignSync.enqueue(ownerId, date, normalizedRows);
+      try {
+        campaignSync.enqueue(ownerId, date, normalizedRows);
+      } catch (error) {
+        if (error?.name !== "QuotaExceededError" && error?.code !== 22 && error?.code !== 1014) throw error;
+        // Preserve unsynced entries; only bypass local storage after the old queue is verified.
+        if (!await flushCampaignOutbox()) throw Error("พื้นที่คิวเต็มและยังซิงก์ข้อมูลเดิมไม่ได้ กรุณาซิงก์ก่อนนำเข้าใหม่");
+        assertCampaignOwner(ownerId);
+        try {
+          campaignSync.enqueue(ownerId, date, normalizedRows);
+        } catch (retryError) {
+          if (retryError?.name !== "QuotaExceededError" && retryError?.code !== 22 && retryError?.code !== 1014) throw retryError;
+          assertCampaignOwner(ownerId);
+          if (normalizedRows.length) await upsertCampaignRows(date, normalizedRows, ownerId);
+          else await deleteCampaignRows(date, ownerId);
+          showCampaignSyncStatus();
+          return;
+        }
+      }
       if (!await flushCampaignOutbox()) throw Error("นำเข้าไว้ในคิวแล้ว แต่ยังไม่ขึ้นคลาวด์ กดซิงก์ตอนนี้เมื่อเชื่อมต่อได้");
     }
 
