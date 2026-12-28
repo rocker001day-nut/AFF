@@ -2194,6 +2194,25 @@
       width: min(720px, calc(100vw - 24px));
     }
 
+    dialog.affiliate-review { width: min(510px, calc(100vw - 24px)); }
+    .affiliate-review form { gap: 12px; overflow-wrap: anywhere; font-size: 14px; }
+    .affiliate-review label {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      line-height: 1.5;
+      cursor: pointer;
+    }
+    .affiliate-review label:has(:checked) { border-color: var(--accent); background: rgba(249,115,22,.06); }
+    .affiliate-review label:has(:disabled) { cursor: default; color: var(--muted); }
+    .affiliate-review input { width: 17px; min-height: 17px; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+    .affiliate-review small { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+    .affiliate-review #affiliateNotice { color: var(--warn); font-weight: 600; }
+    .affiliate-review .btn { min-height: 42px; }
+
     dialog.confirm-dialog::backdrop {
       background: rgba(15, 23, 42, .46);
     }
@@ -3186,14 +3205,10 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           <h2>Shopee Affiliate</h2>
           <p>นำเข้ารายได้ Shopee: ใช้วันที่จากคอลัมน์ D, ชื่อ SUP จาก AQ และรวมรายได้จาก AE</p>
           <input id="shopeeFile" type="file" accept=".xlsx,.xls,.csv">
-          <label for="shopeeImportMode">วิธีรวมยอด</label>
-          <select id="shopeeImportMode">
-            <option value="add">บวกยอดจากไฟล์ใหม่ (แนะนำ)</option>
-            <option value="replace">แทนยอด SUP ในไฟล์</option>
-          </select>
-          <p>ไฟล์ใหม่บวกเพิ่ม · ไฟล์เดิมที่ระบบจำไว้จะไม่บวกซ้ำ<br>เลือกแทนยอดเมื่อไฟล์นี้มียอดครบของ SUP ในวันนั้น รวมถึงไฟล์เก่าที่เคยอัปก่อนระบบจำไฟล์</p>
-          <button class="btn upload" id="confirmShopeeUpload" type="button">↑ ยืนยันอัปโหลด Shopee</button>
-          <div class="import-status" id="shopeeStatus">ยังไม่ได้อัปโหลดไฟล์</div>
+          <input id="shopeeImportMode" type="hidden" value="add">
+          <p>เลือกบวกยอดเพิ่มเพื่อเติมเฉพาะยอดที่ขาด หรือแทนที่ยอดเดิมเมื่อไฟล์มียอดครบของวัน</p>
+          <button class="btn upload" id="confirmShopeeUpload" type="button">ตรวจสอบไฟล์ Shopee</button>
+          <div class="import-status" id="shopeeStatus" role="status">ยังไม่ได้อัปโหลดไฟล์</div>
         </div>
 
         <div class="import-box revenue lazada">
@@ -3201,14 +3216,10 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           <h2>Lazada Affiliate</h2>
           <p>นำเข้ารายได้ Lazada: ใช้วันที่จากคอลัมน์ B, ชื่อ SUP จากหัวคอลัมน์ Sub ID 1 (ไฟล์ปัจจุบัน: AT) และรวมค่าคอมจาก W (Payout)</p>
           <input id="lazadaFile" type="file" accept=".xlsx,.xls,.csv">
-          <label for="lazadaImportMode">วิธีรวมยอด</label>
-          <select id="lazadaImportMode">
-            <option value="add">บวกยอดจากไฟล์ใหม่ (แนะนำ)</option>
-            <option value="replace">แทนยอด SUP ในไฟล์</option>
-          </select>
-          <p>ไฟล์ใหม่บวกเพิ่ม · ไฟล์เดิมที่ระบบจำไว้จะไม่บวกซ้ำ<br>เลือกแทนยอดเมื่อไฟล์นี้มียอดครบของ SUP ในวันนั้น รวมถึงไฟล์เก่าที่เคยอัปก่อนระบบจำไฟล์</p>
-          <button class="btn upload" id="confirmLazadaUpload" type="button">↑ ยืนยันอัปโหลด Lazada</button>
-          <div class="import-status" id="lazadaStatus">ยังไม่ได้อัปโหลดไฟล์</div>
+          <input id="lazadaImportMode" type="hidden" value="add">
+          <p>เลือกบวกยอดเพิ่มเพื่อเติมเฉพาะยอดที่ขาด หรือแทนที่ยอดเดิมเมื่อไฟล์มียอดครบของวัน</p>
+          <button class="btn upload" id="confirmLazadaUpload" type="button">ตรวจสอบไฟล์ Lazada</button>
+          <div class="import-status" id="lazadaStatus" role="status">ยังไม่ได้อัปโหลดไฟล์</div>
         </div>
 
         <div class="import-box cost facebook">
@@ -4006,6 +4017,27 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     </div>
   </dialog>
 
+  <dialog class="confirm-dialog affiliate-review" id="affiliateReview" aria-labelledby="affiliateTitle">
+    <form class="confirm-content" method="dialog">
+      <h2 id="affiliateTitle">ตรวจสอบยอดก่อนอัปโหลด</h2>
+      <p><span id="affiliateFileName"></span><br><strong id="affiliateDates"></strong></p>
+      <p id="affiliateNotice" role="status" hidden></p>
+      <label>
+        <input type="radio" name="mode" value="add">
+        <span><strong>บวกยอดเพิ่ม</strong><small id="affiliateAddSummary"></small></span>
+      </label>
+      <label>
+        <input type="radio" name="mode" value="replace">
+        <span><strong>แทนที่ยอดเดิม</strong><small id="affiliateReplaceSummary"></small></span>
+      </label>
+      <p>ค่าแอดและรายได้จากอีกแพลตฟอร์มจะคงเดิม</p>
+      <div class="confirm-actions">
+        <button class="btn" value="cancel" autofocus>ยกเลิก</button>
+        <button class="btn upload" id="affiliateAccept" value="confirm" disabled>ยืนยัน</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="confirm-dialog live-ads-dialog" id="liveAdsDialog">
     <div class="confirm-content">
       <h2>กรอกค่าแอด Live สดรายวัน</h2>
@@ -4032,7 +4064,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="app/campaign-sync.js?v=20261029-3"></script>
   <script src="app/campaign-import-store.js?v=20261112-1"></script>
-  <script src="app/affiliate-imports.js?v=20261205-1"></script>
+  <script src="app/affiliate-imports.js?v=20261228-1"></script>
   <script src="app/campaign-view-store.js?v=20261029-3"></script>
   <script src="app/campaign-ranking.js?v=20261221-1"></script>
   <script>
@@ -6529,6 +6561,9 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     }
 
     function numberValue(input) {
+      // Formatting for the table must not round an untouched commission or
+      // ad cost when the user clears a different cell.
+      if (input.value === input.defaultValue && Number.isFinite(input.unroundedAmount)) return input.unroundedAmount;
       return Number(input.value || 0);
     }
 
@@ -6894,7 +6929,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       rememberedCampaignUploads.set(platform, marker);
       marker.promise = campaignImportStore.put(platform, file, marker.ownerId, importMode).then(record => {
         marker.record = record;
-        if (rememberedCampaignUploads.get(platform) === marker) statusEl.textContent = "จำไฟล์แล้ว: " + file.name + " · กดยืนยันอัปโหลดเพื่อส่งขึ้นคลาวด์";
+        if (rememberedCampaignUploads.get(platform) === marker) statusEl.textContent = "เลือกไฟล์ " + file.name + (modeId ? " แล้ว · กดตรวจสอบไฟล์เพื่อเลือกวิธีรวมยอด" : " แล้ว · กดยืนยันอัปโหลดเพื่อส่งขึ้นคลาวด์");
         return record;
       }).catch(error => {
         if (rememberedCampaignUploads.get(platform) === marker) {
@@ -6931,7 +6966,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           if (modeId) document.getElementById(modeId).value = record.importMode || "add";
           const statusEl = document.getElementById(campaignUploadControls[record.platform].status);
           statusEl.className = "import-status";
-          statusEl.textContent = "จำไฟล์เดิมไว้แล้ว: " + record.file.name + " · กดยืนยันอัปโหลดต่อได้ ไม่ต้องเลือกไฟล์ใหม่";
+          statusEl.textContent = "จำไฟล์เดิมไว้แล้ว: " + record.file.name + (modeId ? " · กดตรวจสอบไฟล์ต่อได้เลย" : " · กดยืนยันอัปโหลดต่อได้ ไม่ต้องเลือกไฟล์ใหม่");
         }
       } catch (error) {
         setCampaignSyncStatus("อ่านไฟล์ที่จำไว้ไม่สำเร็จ: " + (error.message || error));
@@ -6972,12 +7007,16 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         let marker = rememberedCampaignUploads.get(platform);
         if (!marker || marker.file !== file) marker = rememberCampaignFile(platform, file, statusEl);
         let record = await marker.promise;
-        if ((marker.importMode || "add") !== importMode) {
-          record = await campaignImportStore.put(platform, file, marker.ownerId, importMode);
-          marker.importMode = importMode;
+        const rememberMode = async mode => {
+          if ((marker.importMode || "add") === mode) return;
+          if (pendingCampaignFile(platform) !== file) throw Error("เปลี่ยนไฟล์แล้ว กรุณาตรวจสอบไฟล์ใหม่");
+          record = await campaignImportStore.put(platform, file, marker.ownerId, mode);
+          if (modeControl) modeControl.value = mode;
+          marker.importMode = mode;
           marker.record = record;
           marker.promise = Promise.resolve(record);
-        }
+        };
+        await rememberMode(importMode);
         retained = true;
         statusEl.textContent = "จำไฟล์แล้ว · กำลังตรวจบัญชีก่อนบันทึกขึ้นคลาวด์…";
         const ownerId = await requireCampaignCloudSession();
@@ -6991,12 +7030,13 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           record = claimed;
         }
         activeCampaignImportOwner = ownerId;
-        await ensureSelectedSingleDateLoaded();
-        const result = await importAction(importMode);
+        // Affiliate files use their own dates. Leave the current view alone on cancellation.
+        if (!modeControl) await ensureSelectedSingleDateLoaded();
+        const result = await importAction(importMode, rememberMode);
         assertCampaignOwner(ownerId);
-        if (!result || !await flushCampaignOutbox()) throw Error("ยังยืนยันยอดบนคลาวด์ไม่ได้ เก็บไฟล์และคิวไว้ส่งซ้ำแล้ว");
+        if (!result || (!result.cancelled && !await flushCampaignOutbox())) throw Error("ยังยืนยันยอดบนคลาวด์ไม่ได้ เก็บไฟล์และคิวไว้ส่งซ้ำแล้ว");
         try { await campaignImportStore.remove(record.id, record.revision); }
-        catch (error) { console.warn("Cloud saved; upload backup retained", error); }
+        catch (error) { console.warn("Could not remove upload backup", error); }
         if (pendingCampaignFile(platform) === file) {
           if (modeControl) modeControl.value = "add";
           setPendingCampaignFile(platform, null);
@@ -7004,8 +7044,13 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           if (rememberedCampaignUploads.get(platform) === marker) rememberedCampaignUploads.delete(platform);
         }
         statusEl.className = "import-status";
-        return true;
+        return !result.cancelled;
       } catch (error) {
+        // Keep the durable File for retry but let the picker fire "change"
+        // even if a corrected export has the very same name and path.
+        if (modeControl && pendingCampaignFile(platform) === file) {
+          document.getElementById(campaignUploadControls[platform].input).value = "";
+        }
         statusEl.textContent = (error.message || error) + (retained ? " · จำไฟล์ไว้แล้ว ไม่ต้องเลือกใหม่" : "");
         statusEl.className = "import-status bad";
         return false;
@@ -7426,17 +7471,98 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return replaceAffiliatePlatformRows(rows, "Lazada", groups, { ...source, legacyGroups });
     }
 
+    async function reviewAffiliateImport({ platform, file, id, mode, additions, replacements, legacy }, rememberMode) {
+      const dates = [...replacements.keys()].sort();
+      const reviewed = new Map();
+      let added = 0, skipped = 0, restored = 0, increase = 0;
+      let count = 0, total = 0, zeroes = 0, replaceChange = 0;
+      let replaceError = "";
+      for (const date of dates) {
+        const rows = await loadRowsForImportDate(date);
+        reviewed.set(date, campaignDataFingerprint(rows));
+        if (additions.has(date)) {
+          const result = AffAffiliateImports.merge(rows, platform, additions.get(date), { id, mode: "add" });
+          added += result.appliedGroups;
+          skipped += result.skippedGroups;
+          restored += result.restoredGroups;
+          increase += result.incomeChange;
+        }
+        const groups = replacements.get(date);
+        for (const group of groups) {
+          total += group.total;
+          if (group.total === 0) zeroes++;
+        }
+        // A conflict specific to replacement should not block a safe additive upload.
+        try {
+          const result = AffAffiliateImports.merge(rows, platform, groups,
+            { id, mode: "replace", legacyGroups: legacy.get(date) || [] });
+          count += result.appliedGroups;
+          replaceChange += result.incomeChange;
+        } catch (error) {
+          replaceError = error.message;
+        }
+      }
+      assertCampaignOwner(activeCampaignImportOwner);
+      if (pendingCampaignFile(platform) !== file) throw Error("เปลี่ยนไฟล์แล้ว กรุณาตรวจสอบไฟล์ใหม่");
+      const dialog = document.getElementById("affiliateReview");
+      const addOption = dialog.querySelector('[value="add"]');
+      const replaceOption = dialog.querySelector('[value="replace"]');
+      const accept = document.getElementById("affiliateAccept");
+      const notice = document.getElementById("affiliateNotice");
+      document.getElementById("affiliateTitle").textContent = "ตรวจสอบยอด " + platform;
+      document.getElementById("affiliateFileName").textContent = file.name;
+      document.getElementById("affiliateDates").textContent =
+        `${dateRangeLabel(dates)} · ${dates.length} วัน · ยอดในไฟล์ ${money(total)}`;
+      const notes = [];
+      if (skipped) notes.push(added ? `พบรายการซ้ำ ${skipped} รายการ จะข้ามเมื่อบวกยอด` : "เคยนำเข้าไฟล์นี้แล้ว ระบบจะไม่บวกยอดซ้ำ");
+      if (restored) notes.push(`เติมยอดที่ลบไว้ได้ ${restored} รายการ`);
+      if (!added && !skipped) notes.push("ไฟล์นี้มีเฉพาะยอดศูนย์");
+      notice.hidden = !notes.length;
+      notice.textContent = notes.join(" · ");
+      document.getElementById("affiliateAddSummary").textContent = added
+        ? `เพิ่ม ${money(increase)} จาก ${added} รายการใหม่หรือที่ลบไว้ เก็บยอดอื่นไว้ตามเดิม`
+        : "ไม่มียอดใหม่ให้บวก เลือกยกเลิกเพื่อเก็บยอดเดิม";
+      document.getElementById("affiliateReplaceSummary").textContent = replaceError ||
+        `จาก ${money(total - replaceChange)} เป็น ${money(total)} เฉพาะ ${count} รายการที่ SUP และวันที่ตรงกัน${zeroes ? " รวมยอดศูนย์ " + zeroes + " รายการ" : ""} · ทับยอด ${platform} ทุกไฟล์ในรายการเหล่านี้ ใช้เมื่อมียอดครบแล้วเท่านั้น`;
+      addOption.disabled = !added;
+      replaceOption.disabled = !!replaceError;
+      addOption.checked = mode === "add" && !addOption.disabled;
+      replaceOption.checked = mode === "replace" && !replaceOption.disabled;
+      const updateButton = () => {
+        accept.disabled = !addOption.checked && !replaceOption.checked;
+        accept.textContent = replaceOption.checked ? "ยืนยันแทนที่ยอดเดิม" : addOption.checked ? "ยืนยันบวกยอด" : "ยืนยัน";
+        accept.className = replaceOption.checked ? "btn danger" : "btn upload";
+      };
+      dialog.onchange = updateButton;
+      updateButton();
+      dialog.returnValue = "";
+      await new Promise(resolve => {
+        dialog.addEventListener("close", resolve, { once: true });
+        dialog.showModal();
+      });
+      if (dialog.returnValue !== "confirm" || accept.disabled) return null;
+      assertCampaignOwner(activeCampaignImportOwner);
+      const selected = replaceOption.checked ? "replace" : "add";
+      await rememberMode(selected);
+      return { mode: selected, reviewed };
+    }
+
     async function saveAffiliateGroupsByDate(platform, groupsByDate, legacyGroupsByDate = new Map(), source) {
       const dates = [...groupsByDate.keys()].sort();
       let totalIncome = 0;
       let totalOrders = 0;
       let totalSupGroups = 0;
       let skippedGroups = 0;
+      let restoredGroups = 0;
       let appliedGroups = 0;
       let incomeChange = 0;
+      const changedDates = [];
 
       for (const date of dates) {
         const rows = await loadRowsForImportDate(date);
+        if (source.reviewed && campaignDataFingerprint(rows) !== source.reviewed.get(date)) {
+          throw Error("ยอดวันที่ " + date + " เปลี่ยนไประหว่างตรวจสอบ กรุณาตรวจสอบไฟล์อีกครั้ง");
+        }
         const groups = groupsByDate.get(date) || [];
         groups.forEach((group) => {
           totalIncome += Number(group.total || 0);
@@ -7448,41 +7574,57 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         });
         for (const row of result.rows) row.platform = platformFromRow(row);
         skippedGroups += result.skippedGroups;
+        restoredGroups += result.restoredGroups;
         appliedGroups += result.appliedGroups;
         incomeChange += result.incomeChange;
-        if (result.appliedGroups) await saveRowsForImportDate(date, result.rows);
+        if (result.appliedGroups) {
+          await saveRowsForImportDate(date, result.rows);
+          changedDates.push(date);
+        }
       }
 
-      showImportedDateView(dates);
+      showImportedDateView(changedDates.length ? changedDates : dates);
       await loadCurrentView();
-      return { dates, totalIncome, totalOrders, totalSupGroups, skippedGroups, appliedGroups, incomeChange };
+      return { dates, changedDates, totalIncome, totalOrders, totalSupGroups, skippedGroups, restoredGroups, appliedGroups, incomeChange };
     }
 
-    async function importAffiliateFile(platform, file, statusEl, importMode = "add") {
+    async function importAffiliateFile(platform, file, statusEl, importMode = "add", review) {
       statusEl.textContent = "กำลังอ่านไฟล์...";
-      const mode = importMode;
       try {
         const rows = await readUploadRows(file);
         if (!rows.length) throw new Error("ไม่พบข้อมูลในไฟล์");
-        const source = { id: await AffAffiliateImports.fingerprint(rows), mode };
-        const importSummary = result => source.mode === "replace"
-          ? "แทนยอด SUP ตามไฟล์แล้ว"
-          : result.appliedGroups === 0 ? "ไฟล์นี้นำเข้าแล้ว ไม่บวกยอดซ้ำ"
-            : `บวกยอดจากไฟล์ใหม่แล้ว ${money(result.incomeChange)}${result.skippedGroups ? " · ข้ามรายการที่เคยนำเข้าแล้ว" : ""}`;
-
-        if (platform === "Shopee") {
-          const { groupsByDate, fallbackDateRows } = groupRowsByDateAndSup(rows, "D", "AQ", "AE", "Live สด", mode === "replace");
-          if (!groupsByDate.size) throw new Error("ไม่พบรายได้ในคอลัมน์ AE สำหรับจัดกลุ่มตาม SUP AQ");
-          const result = await saveAffiliateGroupsByDate("Shopee", groupsByDate, new Map(), source);
-          statusEl.textContent = `${importSummary(result)} · บันทึก Shopee บนคลาวด์แล้ว ${result.dates.length} วัน (${dateRangeLabel(result.dates)}) / ${result.totalSupGroups} กลุ่ม SUP: รวมรายได้ AE ${money(result.totalIncome)} ตอนนี้แสดงวันแรก ${result.dates[0]}${fallbackDateRows ? ` (ข้าม ${fallbackDateRows} แถว เพราะวันที่ D ไม่ถูกต้อง)` : ""}`;
-          return result;
+        const id = await AffAffiliateImports.fingerprint(rows);
+        const isShopee = platform === "Shopee";
+        const groupReport = includeZero => isShopee
+          ? groupRowsByDateAndSup(rows, "D", "AQ", "AE", "Live สด", includeZero)
+          : groupLazadaRows(rows, includeZero);
+        const additions = groupReport(false);
+        const replacements = (review || importMode === "replace") ? groupReport(true) : additions;
+        if (!replacements.groupsByDate.size) throw new Error(isShopee
+          ? "ไม่พบรายได้ในคอลัมน์ AE สำหรับจัดกลุ่มตาม SUP AQ"
+          : "ไม่พบค่าคอมในคอลัมน์ W สำหรับจัดกลุ่มตาม SUP Sub ID 1 (ไฟล์ปัจจุบัน: AT)");
+        const legacy = isShopee ? new Map() : groupRowsByDateAndSup(rows, "B", "AR", "W").groupsByDate;
+        let source = { id, mode: importMode };
+        if (review) {
+          statusEl.textContent = "กำลังตรวจยอดที่เคยนำเข้า…";
+          const decision = await review({ platform, file, id, mode: importMode, legacy,
+            additions: additions.groupsByDate, replacements: replacements.groupsByDate });
+          if (!decision) {
+            statusEl.textContent = "ยกเลิกการอัปโหลดแล้ว ยอดเดิมไม่เปลี่ยนแปลง";
+            return { cancelled: true };
+          }
+          source = { id, mode: decision.mode, reviewed: decision.reviewed };
         }
-
-        const { groupsByDate, fallbackDateRows } = groupLazadaRows(rows, mode === "replace");
-        if (!groupsByDate.size) throw new Error("ไม่พบค่าคอมในคอลัมน์ W สำหรับจัดกลุ่มตาม SUP Sub ID 1 (ไฟล์ปัจจุบัน: AT)");
-        const { groupsByDate: legacyGroupsByDate } = groupRowsByDateAndSup(rows, "B", "AR", "W");
-        const result = await saveAffiliateGroupsByDate("Lazada", groupsByDate, legacyGroupsByDate, source);
-        statusEl.textContent = `${importSummary(result)} · บันทึก Lazada บนคลาวด์แล้ว ${result.dates.length} วัน (${dateRangeLabel(result.dates)}) / ${result.totalSupGroups} กลุ่ม SUP: รวมรายได้ W ${money(result.totalIncome)} ตอนนี้แสดงวันแรก ${result.dates[0]}${fallbackDateRows ? ` (ข้าม ${fallbackDateRows} แถว เพราะวันที่ B ไม่ถูกต้อง)` : ""}`;
+        const replace = source.mode === "replace";
+        const { groupsByDate, fallbackDateRows } = replace ? replacements : additions;
+        if (!groupsByDate.size) throw Error("ไม่มียอดให้บวกเพิ่ม");
+        statusEl.textContent = "กำลังบันทึกยอด " + platform + "…";
+        const result = await saveAffiliateGroupsByDate(platform, groupsByDate, legacy, source);
+        const summary = replace ? `แทนที่ยอดเดิมแล้ว ${result.appliedGroups} รายการ รวม ${money(result.totalIncome)}`
+          : !result.appliedGroups ? "ไฟล์นี้นำเข้าแล้ว ไม่บวกยอดซ้ำ"
+          : `บวกยอดแล้ว ${money(result.incomeChange)}${result.restoredGroups ? " · เติมยอดที่ลบ " + result.restoredGroups + " รายการ" : ""}${result.skippedGroups ? " · ข้ามรายการซ้ำ " + result.skippedGroups + " รายการ" : ""}`;
+        const dateLabel = result.changedDates?.length ? "บันทึกแล้ว " + dateRangeLabel(result.changedDates) : dateRangeLabel(result.dates);
+        statusEl.textContent = `${platform} · ${summary} · ${dateLabel}${fallbackDateRows ? " · ข้าม " + fallbackDateRows + " แถวที่วันที่ไม่ถูกต้อง" : ""}`;
         return result;
       } catch (error) {
         statusEl.textContent = error.message || "อ่านไฟล์ไม่สำเร็จ";
@@ -8161,7 +8303,12 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       });
       tr.querySelector("[data-aff-select]").addEventListener("change", () => updateAll());
       ["shopeeIncome", "lazadaIncome", "adCost"].forEach((fieldName) => {
-        tr.querySelector(`[name="${fieldName}"]`).addEventListener("blur", (event) => {
+        const input = tr.querySelector(`[name="${fieldName}"]`);
+        if (Number(input.value) !== Number(row[fieldName])) {
+          input.unroundedAmount = Number(row[fieldName]);
+          input.addEventListener("input", () => { delete input.unroundedAmount; }, { capture: true, once: true });
+        }
+        input.addEventListener("blur", (event) => {
           event.target.value = fieldName === 'adCost' ? wholeNumberDisplay(event.target.value) : decimalNumberDisplay(event.target.value);
           // Blur runs before a Copy click; keep rows in place so the clicked SUP stays under the pointer.
           updateAll({ persist: true });
@@ -8501,47 +8648,28 @@ function exportExcel() {
 
     document.getElementById("saveLiveAdsRange").addEventListener("click", saveLiveAdsRangeFromDialog);
 
-    document.getElementById("shopeeFile").addEventListener("change", (event) => {
-      pendingShopeeFile = event.target.files[0] || null;
-      const statusEl = document.getElementById("shopeeStatus");
-      statusEl.className = "import-status";
-      statusEl.textContent = pendingShopeeFile ? `เลือกไฟล์แล้ว: ${pendingShopeeFile.name}` : "ยังไม่ได้อัปโหลดไฟล์";
-      if (pendingShopeeFile) rememberCampaignFile("Shopee", pendingShopeeFile, statusEl);
-    });
-
-    document.getElementById("confirmShopeeUpload").addEventListener("click", () => {
-      const statusEl = document.getElementById("shopeeStatus");
-      statusEl.className = "import-status";
-      if (!pendingShopeeFile) {
-        statusEl.textContent = "กรุณาเลือกไฟล์ Shopee ก่อน";
-        return;
-      }
-      askConfirm("ยืนยันอัปโหลด Shopee", `ต้องการนำเข้าไฟล์ ${pendingShopeeFile.name} หรือไม่`, async () => {
-        const file = pendingShopeeFile;
-        await runRememberedCampaignImport("Shopee", file, statusEl, mode => importAffiliateFile("Shopee", file, statusEl, mode));
+    for (const platform of ["Shopee", "Lazada"]) {
+      const control = campaignUploadControls[platform];
+      const statusEl = document.getElementById(control.status);
+      document.getElementById(control.input).addEventListener("change", event => {
+        const file = event.target.files[0] || null;
+        setPendingCampaignFile(platform, file);
+        document.getElementById(control.mode).value = "add";
+        statusEl.className = "import-status";
+        statusEl.textContent = file ? "เลือกไฟล์ " + file.name + " แล้ว" : "ยังไม่ได้อัปโหลดไฟล์";
+        if (file) rememberCampaignFile(platform, file, statusEl);
       });
-    });
-
-    document.getElementById("lazadaFile").addEventListener("change", (event) => {
-      pendingLazadaFile = event.target.files[0] || null;
-      const statusEl = document.getElementById("lazadaStatus");
-      statusEl.className = "import-status";
-      statusEl.textContent = pendingLazadaFile ? `เลือกไฟล์แล้ว: ${pendingLazadaFile.name}` : "ยังไม่ได้อัปโหลดไฟล์";
-      if (pendingLazadaFile) rememberCampaignFile("Lazada", pendingLazadaFile, statusEl);
-    });
-
-    document.getElementById("confirmLazadaUpload").addEventListener("click", () => {
-      const statusEl = document.getElementById("lazadaStatus");
-      statusEl.className = "import-status";
-      if (!pendingLazadaFile) {
-        statusEl.textContent = "กรุณาเลือกไฟล์ Lazada ก่อน";
-        return;
-      }
-      askConfirm("ยืนยันอัปโหลด Lazada", `ต้องการนำเข้าไฟล์ ${pendingLazadaFile.name} หรือไม่`, async () => {
-        const file = pendingLazadaFile;
-        await runRememberedCampaignImport("Lazada", file, statusEl, mode => importAffiliateFile("Lazada", file, statusEl, mode));
+      document.getElementById(control.button).addEventListener("click", async () => {
+        const file = pendingCampaignFile(platform);
+        statusEl.className = "import-status";
+        if (!file) {
+          statusEl.textContent = "กรุณาเลือกไฟล์ " + platform + " ก่อน";
+          return;
+        }
+        await runRememberedCampaignImport(platform, file, statusEl, (mode, rememberMode) =>
+          importAffiliateFile(platform, file, statusEl, mode, report => reviewAffiliateImport(report, rememberMode)));
       });
-    });
+    }
 
     document.getElementById("facebookAdsFile").addEventListener("change", (event) => {
       pendingFacebookAdsFile = event.target.files[0] || null;

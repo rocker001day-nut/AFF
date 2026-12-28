@@ -348,3 +348,207 @@ test('replacement preserves other-platform orders even when its positive and neg
   rows = apply(rows, 'Lazada', [group(50, 2)], ids[3], 'replace').rows;
   assert.equal(rows[0].orders, 5);
 });
+
+for (const platform of ['Shopee', 'Lazada']) {
+  const field = platform === 'Shopee' ? 'shopeeIncome' : 'lazadaIncome';
+  const other = platform === 'Shopee' ? 'Lazada' : 'Shopee';
+  const otherField = other === 'Shopee' ? 'shopeeIncome' : 'lazadaIncome';
+  test(platform + ': retry restores only cleared or removed SUPs and does not count old orders twice', () => {
+    const groups = [group(250.75, 2), group(11, 1, 'SUP-B'), group(9.5, 1, 'SUP-C')];
+    let rows = apply([], platform, groups).rows;
+    rows.pop();
+    rows = apply(rows, other, [group(37.25, 3)]).rows;
+    rows[0].adCost = 21.82;
+    rows[0].name = 'Renamed SUP';
+    rows[0][field] = 0;
+    const before = plain(rows);
+    const result = apply(rows, platform, groups);
+    assert.deepEqual(rows, before);
+    assert.equal(result.appliedGroups, 2);
+    assert.equal(result.skippedGroups, 1);
+    assert.equal(result.incomeChange, 260.25);
+    assert.equal(result.rows.length, 3);
+    assert.deepEqual(result.rows[1], before[1]);
+    assert.equal(result.rows[0][field], 250.75);
+    assert.equal(result.rows[0][otherField], 37.25);
+    assert.equal(result.rows[0].orders, 5);
+    assert.equal(result.rows[0].adCost, 21.82);
+    assert.equal(result.rows[0].name, 'Renamed SUP');
+    assert.deepEqual(apply(plain(result.rows), platform, groups).rows, result.rows);
+  });
+  test(platform + ': after clearing a combined total, separate files can be restored once each', () => {
+    let rows = apply([], platform, [group(10, 2)]).rows;
+    rows = apply(rows, platform, [group(20, 3)], ids[1]).rows;
+    rows[0][field] = 0;
+    rows[0].orders = 0;
+    rows = apply(rows, platform, [group(20, 3)], ids[1]).rows;
+    assert.equal(rows[0][field], 20);
+    assert.equal(rows[0].orders, 3);
+    rows = apply(rows, platform, [group(10, 2)]).rows;
+    assert.equal(rows[0][field], 30);
+    assert.equal(rows[0].orders, 5);
+    assert.equal(apply(rows, platform, [group(20, 3)], ids[1]).skippedGroups, 1);
+  });
+  test(platform + ': corrected file after clearing respects remaining orders, spend and unrelated SUPs', () => {
+    let rows = apply([], platform, [group(100, 2), group(12, 1, 'SUP-B')]).rows;
+    rows = apply(rows, other, [group(33, 4)], ids[1]).rows;
+    rows[0][field] = 0;
+    rows[1][field] = 0;
+    rows[0].adCost = 9.99;
+    for (const mode of ['add', 'replace']) {
+      for (const orders of [4, 6]) {
+        rows[0].orders = orders;
+        const result = apply(rows, platform, [group(70, 1)], ids[2], mode);
+        assert.equal(result.rows[0].orders, 5);
+        assert.equal(result.rows[0][field], 70);
+        assert.equal(result.rows[0][otherField], 33);
+        assert.equal(result.rows[0].adCost, 9.99);
+        assert.deepEqual(result.rows[1], rows[1]);
+      }
+    }
+  });
+  test(platform + ': a genuine zero sum stays protected, including when orders are manually reset', () => {
+    let rows = apply([], platform, [group(7.75, 1)]).rows;
+    rows = apply(rows, platform, [group(-7.75, 1)], ids[1]).rows;
+    rows[0].orders = 0;
+    assert.deepEqual(apply(rows, platform, [group(7.75, 1)]).rows, rows);
+    assert.deepEqual(apply(rows, platform, [group(-7.75, 1)], ids[1]).rows, rows);
+  });
+}
+
+test('Lazada allows the corrected AT grouping once the old AS bucket was cleared', () => {
+  const rows = apply([], 'Lazada', [group(35, 2, 'N/A')]).rows;
+  rows[0].adCost = 19;
+  rows[0].lazadaIncome = 0;
+  const groups = [group(20), group(15, 1, 'SUP-B')];
+  const result = apply(rows, 'Lazada', groups);
+  assert.equal(result.rows[0].adCost, 19);
+  assert.equal(result.rows[0].orders, 0);
+  assert.equal(result.rows.reduce((sum, row) => sum + row.orders, 0), 2);
+  assert.equal(result.rows.reduce((sum, row) => sum + row.lazadaIncome, 0), 35);
+  assert.equal(apply(result.rows, 'Lazada', groups).skippedGroups, 2);
+});
+
+test('a refund that exactly offsets an older manual balance cannot be applied twice', () => {
+  const baseline = [{ name: 'SUP-A', orders: 2, shopeeIncome: 50, adCost: 7 }];
+  const rows = apply(baseline, 'Shopee', [group(-50)]).rows;
+  assert.equal(rows[0].shopeeIncome, 0);
+  assert.deepEqual(apply(plain(rows), 'Shopee', [group(-50)]).rows, rows);
+  const again = apply(rows, 'Shopee', [group(40)], ids[1]).rows;
+  again[0].shopeeIncome = 0;
+  assert.equal(apply(again, 'Shopee', [group(40)], ids[1]).rows[0].shopeeIncome, 40);
+});
+
+test('editing one amount preserves untouched fields with more precision than the table displays', () => {
+  const ctx = context(['numberValue']);
+  assert.equal(ctx.numberValue({ value: '20', defaultValue: '20', unroundedAmount: 19.76 }), 19.76);
+  assert.equal(ctx.numberValue({ value: '0.00', defaultValue: '0.00', unroundedAmount: .001 }), .001);
+  assert.equal(ctx.numberValue({ value: '', defaultValue: '31.13', unroundedAmount: 31.126 }), 0);
+});
+
+function reviewHarness(platform) {
+  const field = platform === 'Shopee' ? 'shopeeIncome' : 'lazadaIncome';
+  const saved = new Map(), writes = [], shown = [], modes = [];
+  const controls = { add: {}, replace: {}, affiliateAccept: {}, affiliateNotice: {} };
+  let selectedFile;
+  const dialog = controls.affiliateReview = {
+    querySelector: selector => controls[selector.match(/"(.+)"/)[1]],
+    addEventListener(event, handler) {
+      assert.equal(event, 'close');
+      this.finish = handler;
+    },
+    showModal() {
+      this.inspect();
+      this.finish();
+    }
+  };
+  const ctx = context(['csvToRows', 'readUploadRows', 'columnLettersToIndex', 'parseMoneyCell',
+    'normalizeYear', 'formatDateParts', 'excelSerialDateToIso', 'parseOrderDateCell', 'cellText',
+    'groupRowsByDateAndSup', 'normalizeSupName', 'lazadaSupColumn', 'groupLazadaRows', 'platformFromRow',
+    'normalizeCampaignRow', 'campaignDataFingerprint', 'reviewAffiliateImport', 'saveAffiliateGroupsByDate',
+    'importAffiliateFile'], {
+    AffAffiliateImports: imports,
+    activeCampaignImportOwner: 'demo', assertCampaignOwner: owner => assert.equal(owner, 'demo'),
+    document: { getElementById: id => controls[id] ||= {} },
+    pendingCampaignFile: () => selectedFile, money: String, dateRangeLabel: dates => dates.join(','),
+    loadRowsForImportDate: async date => plain(saved.get(date) || []),
+    saveRowsForImportDate: async (date, rows) => { writes.push(date); saved.set(date, plain(rows)); },
+    showImportedDateView: dates => shown.push(dates[0]), loadCurrentView: async () => {}
+  });
+  const upload = async (lines, inspect) => {
+    const csv = lines.map(([date, total, sup], i) => {
+      const cells = Array(50).fill('');
+      cells[0] = i + 1;
+      cells[platform === 'Shopee' ? 3 : 1] = date;
+      cells[platform === 'Shopee' ? 30 : 22] = total;
+      cells[platform === 'Shopee' ? 42 : 45] = sup;
+      return cells.join(',');
+    }).join('\n');
+    selectedFile = { name: 'same.csv', text: async () => csv };
+    dialog.inspect = () => inspect(controls, dialog);
+    return ctx.importAffiliateFile(platform, selectedFile, {}, 'add',
+      report => ctx.reviewAffiliateImport(report, async mode => modes.push(mode)));
+  };
+  return { upload, saved, writes, shown, modes, field };
+}
+for (const platform of ['Shopee', 'Lazada']) {
+  test(platform + ': preview, partial recovery across dates, cancel, duplicate and explicit replacement', async () => {
+    const { upload, saved, writes, shown, modes, field } = reviewHarness(platform);
+    const first = '2026-12-20', next = '2026-12-21';
+    const lines = [[first, 20, 'SUP-A'], [next, 35, 'SUP-B'], [next, 40, 'SUP-C']];
+    await upload(lines, (ui, dialog) => {
+      assert.equal(ui.add.checked, true);
+      assert.equal(writes.length, 0, 'no writes before review');
+      dialog.returnValue = 'confirm';
+    });
+    const day = saved.get(next);
+    day.find(row => row.name === 'SUP-B')[field] = 0;
+    const old = plain(day);
+    const cancelled = await upload(lines, (ui, dialog) => {
+      assert.match(ui.affiliateNotice.textContent, /ซ้ำ 2 รายการ/);
+      assert.match(ui.affiliateNotice.textContent, /ลบไว้ได้ 1 รายการ/);
+      assert.match(ui.affiliateAddSummary.textContent, /35/);
+      dialog.returnValue = 'cancel';
+    });
+    assert.equal(cancelled.cancelled, true);
+    assert.deepEqual(saved.get(next), old);
+    assert.deepEqual(writes, [first, next]);
+    await upload(lines, (_, dialog) => { dialog.returnValue = 'confirm'; });
+    assert.deepEqual(writes, [first, next, next]);
+    assert.equal(shown.at(-1), next);
+    assert.equal(saved.get(next).find(row => row.name === 'SUP-B')[field], 35);
+    assert.equal(saved.get(next).find(row => row.name === 'SUP-B').orders, 1);
+    await upload(lines, (ui, dialog) => {
+      assert.equal(ui.add.disabled, true);
+      assert.equal(ui.replace.checked, false);
+      assert.equal(ui.affiliateAccept.disabled, true);
+      assert.match(ui.affiliateNotice.textContent, /ไม่บวกยอดซ้ำ/);
+      // Escape closes a dialog without assigning a return value.
+      assert.equal(dialog.returnValue, '');
+    });
+    assert.equal(writes.length, 3);
+    await upload([[next, 10, 'SUP-B'], [next, 0, 'SUP-C']], (ui, dialog) => {
+      assert.equal(ui.add.disabled, false);
+      assert.match(ui.affiliateReplaceSummary.textContent, /ยอดศูนย์/);
+      ui.add.checked = false;
+      ui.replace.checked = true;
+      dialog.onchange();
+      assert.equal(ui.affiliateAccept.disabled, false);
+      dialog.returnValue = 'confirm';
+    });
+    assert.deepEqual(modes, ['add', 'add', 'replace']);
+    assert.equal(saved.get(next).find(row => row.name === 'SUP-C')[field], 0);
+    assert.equal(saved.get(next).find(row => row.name === 'SUP-B')[field], 10);
+    assert.equal(saved.get(first)[0][field], 20);
+  });
+  test(platform + ': a change on another device during review requires a fresh preview', async () => {
+    const { upload, saved, writes } = reviewHarness(platform);
+    const date = '2026-12-20';
+    await assert.rejects(upload([[date, 30, 'A']], (_, dialog) => {
+      saved.set(date, [{ name: 'A', adCost: 33 }]);
+      dialog.returnValue = 'confirm';
+    }), /เปลี่ยนไประหว่างตรวจสอบ/);
+    assert.equal(writes.length, 0);
+    assert.equal(saved.get(date)[0].adCost, 33);
+  });
+}
