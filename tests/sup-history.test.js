@@ -36,6 +36,7 @@ test('use original daily rows, including same SUP variants, ad-only days and bot
   const source = history.createSource({ ...options, readRange: () => assert.fail('already loaded') });
   const result = await source.load({ ...view, days }, 'Sup1', 4);
   assert.deepEqual(result.map(d => d.amount), [90, -45.25, null, 0]);
+  assert.deepEqual(result.map(d => d.cost), [41, 45.25, null, 0]);
   assert.deepEqual(result.map(d => d.roi), [90 / 41, -1, null, null]);
   assert.deepEqual(days, original);
 });
@@ -97,8 +98,12 @@ test('failed reads never become break-even or erase the visible day and can be r
     return [record(end, row('ABC', 50, 20))];
   } });
   const chosen = { ...view, days: [{ date: view.endDate, rows: [row('ABC', 1, 2)] }] };
-  assert.deepEqual((await source.load(chosen, 'abc', 2)).map(d => d.amount), [-1, undefined]);
-  assert.deepEqual((await source.load(chosen, 'abc', 2)).map(d => d.amount), [-1, 30]);
+  const incomplete = await source.load(chosen, 'abc', 2);
+  assert.deepEqual(incomplete.map(d => d.amount), [-1, undefined]);
+  assert.deepEqual(incomplete.map(d => d.cost), [2, undefined]);
+  const retry = await source.load(chosen, 'abc', 2);
+  assert.deepEqual(retry.map(d => d.amount), [-1, 30]);
+  assert.deepEqual(retry.map(d => d.cost), [2, 20]);
 });
 
 test('read-only history uses the latest cloud record, then pending edits and deletions, with no disk writes', async () => {
@@ -249,8 +254,9 @@ test('hover preview skips pass-throughs, pins on tap, switches days and closes o
   assert.equal(h.name.textContent, 'ONE');
   assert.equal(h.list.children.length, 7);
   assert.equal(h.list.children[0].className, 'gain');
-  assert.equal(h.list.children[0].children[2].textContent, '+฿10.00');
-  assert.equal(h.list.children[0].children[3].textContent, '+1,000.00%');
+  assert.equal(h.list.children[0].children[2].textContent, '฿1.00');
+  assert.equal(h.list.children[0].children[3].textContent, '+฿10.00');
+  assert.equal(h.list.children[0].children[4].textContent, '+1,000.00%');
   assert.equal(h.panel.style.top, '210px');
   h.rowsEl.emit('click', { target: h.first.button });
   h.rowsEl.emit('pointerout', hover);
@@ -279,8 +285,9 @@ test('slow reads cannot replace the next SUP or reveal results after changing ac
   assert.equal(h.name.textContent, 'TWO');
   assert.deepEqual(h.counts(), ['1', '0', '1']);
   assert.equal(h.list.children[0].className, 'loss');
-  assert.equal(h.list.children[0].children[2].textContent, '-฿8.00');
-  assert.equal(h.list.children[0].children[3].textContent, '-80.00%');
+  assert.equal(h.list.children[0].children[2].textContent, '฿10.00');
+  assert.equal(h.list.children[0].children[3].textContent, '-฿8.00');
+  assert.equal(h.list.children[0].children[4].textContent, '-80.00%');
   assert.equal(h.first.button.attrs['aria-expanded'], 'false');
   h.periods[1].emit('click');
   h.current.ownerId = 'b';
@@ -290,7 +297,26 @@ test('slow reads cannot replace the next SUP or reveal results after changing ac
   assert.equal(h.name.textContent, '');
 });
 
-test('the ROI column distinguishes zero return, no spend, ad-only and missing days', async () => {
+test('daily ad costs are per SUP and day, not campaign budgets or the period total', async () => {
+  const h = ui(async () => [
+    record('2026-12-29', {...row('ONE', 450, 100.25), _metaAds: [{spend:100.25,budget:999}]},
+      row('one', 0, 128.20), row('TWO', 0, 1500)),
+    record('2026-12-28', row('one', 0, 1200.004), row('ONE', 0, 0.004))
+  ]);
+  assert.match(html, /<span>สถานะ<\/span><span>ค่าแอด<\/span><span>ยอดสุทธิ<\/span><span>ROI<\/span>/);
+  h.rowsEl.emit('click', { target: h.first.button });
+  await settle();
+  const [today, yesterday] = h.list.children;
+  assert.equal(today.children.length, 5);
+  assert.equal(today.children[2].className, 'history-cost');
+  assert.equal(today.children[2].attrs['aria-label'], 'ค่าแอด ฿228.45');
+  assert.equal(today.children[3].textContent, '+฿221.55');
+  assert.equal(yesterday.children[2].textContent, '฿1,200.01');
+  assert.equal(yesterday.children[3].textContent, '-฿1,200.01');
+  assert.equal(yesterday.children[4].textContent, '-100.00%');
+});
+
+test('daily cost and ROI distinguish zero return, no spend, ad-only and missing days', async () => {
   const h = ui(async () => [
     record('2026-12-29', row('one', 100, 100)),
     record('2026-12-28', row('one', 50, 0)),
@@ -299,11 +325,12 @@ test('the ROI column distinguishes zero return, no spend, ad-only and missing da
   ]);
   h.rowsEl.emit('click', { target: h.first.button });
   await settle();
-  const rates = h.list.children.map(item => item.children[3]);
+  const rates = h.list.children.map(item => item.children[4]);
+  assert.deepEqual(h.list.children.map(item => item.children[2].textContent), ['฿100.00', '฿0.00', '฿50.00', '฿75.00', '—', '—', '—']);
   assert.deepEqual(rates.map(rate => rate.textContent), ['0.00%', '—', '-100.00%', '+167.33%', '—', '—', '—']);
   assert.match(rates[1].title, /ไม่มีค่าแอด/);
   assert.equal(rates[4].title, undefined);
-  assert.equal(h.list.children[1].children[2].textContent, '+฿50.00');
+  assert.equal(h.list.children[1].children[3].textContent, '+฿50.00');
   assert.equal(rates[3].attrs['aria-label'], 'ROI +167.33%');
 });
 

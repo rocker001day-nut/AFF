@@ -5,6 +5,7 @@
   const baht = new Intl.NumberFormat("th-TH", {
     style: "currency", currency: "THB", signDisplay: "exceptZero"
   });
+  const costBaht = new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB" });
   const percent = new Intl.NumberFormat("th-TH", {
     style: "percent", signDisplay: "exceptZero", minimumFractionDigits: 2, maximumFractionDigits: 2
   });
@@ -98,10 +99,11 @@
         const totals = visible.has(date) ? index(visible.get(date)) : await cache.get(date);
         // No record, a genuine zero and a failed request are three different states.
         const day = totals?.get(id);
-        if (!day) return { date, amount: totals ? null : undefined, roi: null };
+        if (!day) return { date, amount: totals ? null : undefined, cost: totals ? null : undefined, roi: null };
         const amount = Number.isFinite(day.profit) ? day.profit : undefined;
-        const roi = amount !== undefined && day.cost > 0 ? amount / day.cost : null;
-        return { date, amount, roi, hasSpend: day.cost > 0 };
+        const cost = Number.isFinite(day.cost) ? day.cost : undefined;
+        const roi = amount !== undefined && cost > 0 ? amount / cost : null;
+        return { date, amount, cost, roi, hasSpend: cost > 0 };
       }));
     }
     return { load, clear() { cache = new Map(); } };
@@ -150,7 +152,7 @@
       panel.style.top = Math.round(Math.max(10, Math.min(y, h - height - 10))) + "px";
     }
 
-    function dayRow({ date, amount, roi }) {
+    function dayRow({ date, amount, cost, roi }) {
       const [state, label, value] = display(amount);
       const item = document.createElement("li");
       item.className = state;
@@ -159,6 +161,11 @@
       time.textContent = dateLabel.format(new Date(date + "T00:00:00Z"));
       const status = document.createElement("span");
       status.textContent = label;
+      const spend = document.createElement("data");
+      spend.className = "history-cost";
+      if (Number.isFinite(cost)) spend.value = String(cost);
+      spend.textContent = Number.isFinite(cost) ? costBaht.format(dailyCents(cost) / 100) : "—";
+      spend.setAttribute("aria-label", "ค่าแอด " + spend.textContent);
       const net = document.createElement("strong");
       net.textContent = value;
       const rate = document.createElement("b");
@@ -169,7 +176,7 @@
         rate.title = "ไม่มีค่าแอดสำหรับคำนวณ ROI";
         rate.setAttribute("aria-label", rate.title);
       }
-      item.append(time, status, net, rate);
+      item.append(time, status, spend, net, rate);
       return item;
     }
 
