@@ -45,7 +45,7 @@ test('CSV export escapes formula-like names, preserves signed numbers and missin
 });
 
 // Small DOM adapter for the panel's delegated events. No browser, storage or network needed.
-function panel(loadDays) {
+function panel(loadDays, extra={}) {
   const values={sort:"loss",minDays:"3",threshold:"1",change:"-20",floor:"45"};
   const listeners={}, fields=new Map();
   const prop = (name,key='field') => {
@@ -65,7 +65,7 @@ function panel(loadDays) {
     querySelectorAll(){return [];},setAttribute(){},removeAttribute(){},replaceChildren(){fields.clear();}
   };
   let closed=false;
-  const ui=bind({root,analyze,loadDays,onClose(){closed=true;}});
+  const ui=bind({root,analyze,loadDays,...extra,onClose(){closed=true;}});
   ui.show(days(),end);
   return {
     ...ui,root,prop, closed:()=>closed,
@@ -133,4 +133,52 @@ test('a repeated period click coalesces and a return to the active period cancel
   await request;
   assert.match(p.html(),/ROI 7 วัน/);
   assert.equal(p.note(),'');
+});
+
+test('legacy data keeps all three dropdowns usable, including unassigned filters, edits and jump to upload',async()=>{
+  let open, imports=0;
+  const p=panel(()=>assert.fail('grouping should not fetch more days'),{
+    onImport:()=>imports++,
+    openEditor:args=>{open=args;},
+    saveGroups:async(names,patch)=>({groups:new Map(names.map(n=>[n.toLowerCase(),patch])),temporary:false})
+  });
+  p.show([{date:end,rows:[{name:'old A',adCost:25,shopeeIncome:55},{name:'old B',adCost:100}]}],end);
+  for(const field of ['account','team','tag']){
+    assert.ok(!p.prop(field).disabled);
+    assert.match(p.prop(field).innerHTML,/ยังไม่ระบุ.*2 SUP/);
+    assert.match(p.prop(field).innerHTML,/จัดกลุ่ม SUP/);
+    p.change(field,{value:':missing'});
+  }
+  assert.match(p.html(),/old A/);
+  assert.match(p.html(),/old B/);
+  p.change('team',{value:':edit'});
+  assert.equal(open.focus,'team');
+  assert.deepEqual(open.names,['old A','old B']);
+  assert.equal(p.prop('team').value,':missing');
+  await open.onSave(['old A'],{account:'Custom',team:'NEW',tag:'P'});
+  assert.match(p.prop('account').innerHTML,/Custom/);
+  p.change('team',{value:'NEW'});
+  assert.match(p.html(),/old A/);
+  assert.doesNotMatch(p.html(),/old B/);
+  p.change('team',{value:':import'});
+  assert.equal(imports,1);
+  assert.equal(p.prop('team').value,'NEW');
+  p.change('team',{value:':missing'});
+  assert.doesNotMatch(p.html(),/old A/);
+  assert.match(p.html(),/old B/);
+});
+
+test('empty date window offers upload and a menu command cannot shadow an imported account name',()=>{
+  let imports=0;
+  const p=panel(null,{onImport:()=>imports++});
+  p.show([],end);
+  assert.match(p.prop('sources','ip').textContent,/ยังไม่มี SUP/);
+  p.change('tag',{value:':import'});
+  assert.equal(imports,1);
+  p.show([{date:end,rows:[{name:'X',adCost:50,_metaAds:[{account:':import',spend:50}]},{name:'Z',adCost:10}]}],end);
+  assert.match(p.prop('account').innerHTML,/value="::import"/);
+  p.change('account',{value:'::import'});
+  assert.equal(imports,1);
+  assert.match(p.html(),/>X /);
+  assert.doesNotMatch(p.html(),/>Z /);
 });

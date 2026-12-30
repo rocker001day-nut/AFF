@@ -91,7 +91,7 @@
     const budgets = [];
     for (const part of parts) {
       if (!/^(active|running|เปิด|เปิดใช้งาน|กำลังใช้งาน|กำลังแสดงผล)$/i.test(text(part.status)) ||
-          !text(part.account) || !(number(part.budget) > 0) ||
+          part.unverifiedAccount || !text(part.account) || !(number(part.budget) > 0) ||
           frequencies.get(key(part.campaignId)) !== 1) return [];
       budgets.push(Number(part.budget));
     }
@@ -153,6 +153,61 @@
     return ["steady", "ยังไม่เข้าเกณฑ์ปรับงบ"];
   }
 
+  const dimensions = ["account", "team", "tag"];
+
+  // Local groups describe missing fields only. They are never persisted in an ad report,
+  // used to infer a campaign ID or used as evidence that a budget can be changed.
+  function withLabels(part, fallback) {
+    const campaign = text(part.campaign);
+    const account = text(part.account) || text(part.accountName);
+    const team = text(part.team) || text(campaign.match(/\[([^\]]+)\]/)?.[1]).toUpperCase();
+    const tag = text(part.tag) || text(campaign.match(/\{([^{}]+)\}/)?.[1]).toUpperCase();
+    const manualAccount = !account && !!fallback?.account;
+    const manual = manualAccount || (!team && !!fallback?.team) || (!tag && !!fallback?.tag);
+    return { ...part, account:account || text(fallback?.account), team:team || text(fallback?.team),
+      tag:tag || text(fallback?.tag), manual, unverifiedAccount: !text(part.account) };
+  }
+
+  function groupDay(rows, split, groups, includeCommission = false) {
+    const buckets = new Map(), frequencies = new Map();
+    for (const row of rows) {
+      if (!row || row.platform === "Live สด" || text(row.name) === "Live สด") continue;
+      const name = text(split(row.name)?.supId);
+      const id = key(name);
+      if (!id) continue;
+      if (!buckets.has(id)) buckets.set(id, { name, spend: 0, income: 0, orders: 0, parts: [], incomplete: false,
+        commission: statusTotals(), hasStatus: false });
+      const group = buckets.get(id);
+      const spend = amount(row.adCost);
+      group.spend += spend;
+      group.income += amount(row.shopeeIncome) + amount(row.lazadaIncome);
+      group.orders += amount(row.orders);
+      if (includeCommission) addCommission(group, row);
+      const parts = Array.isArray(row._metaAds) ? row._metaAds.filter(Boolean) : [];
+      for (const part of parts) {
+        const budgetId = key(part.campaignId);
+        if (budgetId) frequencies.set(budgetId, (frequencies.get(budgetId) || 0) + 1);
+      }
+      if (parts.length) {
+        const partSpend = sum(parts, "spend");
+        if (partSpend !== null && !satang(partSpend - spend) &&
+            parts.every(part => !text(part.sup) || key(split(part.sup)?.supId) === id)) {
+          group.parts.push(...parts);
+          continue;
+        }
+        group.incomplete = true;
+      }
+      if (spend !== 0) group.parts.push({spend, untracked:true});
+    }
+    for (const [id,group] of buckets) {
+      // Commission-only rows do not add an extra unassigned account to a tracked SUP.
+      if (!group.parts.length) group.parts.push({spend:group.spend, untracked:true});
+      const fallback = id === "ไม่ระบุ sup" ? null : groups?.get(id);
+      group.parts = group.parts.map(part => withLabels(part, fallback));
+    }
+    return { buckets, frequencies };
+  }
+
   function analyze(days, options = {}) {
     const size = [7, 14, 30].includes(Number(options.window)) ? Number(options.window) : 7;
     const threshold = Math.max(0, number(options.threshold) ?? 1);
@@ -161,8 +216,11 @@
     const calendar = datesEnding(endDate, size * 2);
     const dates = calendar.slice(size);
     const split = options.splitSupName || (name => ({ supId: text(name).replace(/^(SUP\d+) \| .+$/i, "$1") }));
-    const filtered = ["account", "team", "tag"].filter(field => text(options[field]));
-    const matches = part => filtered.every(field => key(part[field]) === key(options[field]));
+    const missing = new Set(options.unassigned || []);
+    const filtered = dimensions.filter(field => missing.has(field) || text(options[field]));
+    const matches = part => filtered.every(field => missing.has(field) ? !part[field] : key(part[field]) === key(options[field]));
+    const unknown = { account:new Set(), team:new Set(), tag:new Set() };
+    const supNames = new Map(), manual = new Set();
     const source = new Map(days.map(day => [day.date, day.rows]));
     const platformsByDate = new Map(calendar.map(date => [date, coverage(source.get(date) || [])]));
     const expected = ["Shopee", "Lazada"].filter(platform => calendar.some(date => platformsByDate.get(date).has(platform)));
@@ -172,62 +230,33 @@
       const rows = source.get(date);
       if (!Array.isArray(rows)) continue;
       const absent = expected.filter(platform => !platformsByDate.get(date).has(platform));
-      const buckets = new Map(), frequencies = new Map();
-      // Combine every row for the SUP first. A commission cannot be credited in full to
-      // each of two accounts, even if the original export put their costs on separate rows.
-      for (const row of rows) {
-        if (!row || row.platform === "Live สด" || text(row.name) === "Live สด") continue;
-        const name = text(split(row.name)?.supId);
-        if (!name) continue;
-        const id = key(name);
-        if (!buckets.has(id)) buckets.set(id, { name, spend: 0, income: 0, orders: 0, parts: [], untracked: false, incomplete: false,
-          commission: statusTotals(), hasStatus: false });
-        const group = buckets.get(id);
-        const spend = amount(row.adCost);
-        group.spend += spend;
-        group.income += amount(row.shopeeIncome) + amount(row.lazadaIncome);
-        if (date >= dates[0]) addCommission(group, row);
-        group.orders += amount(row.orders);
-        const parts = Array.isArray(row._metaAds) ? row._metaAds.filter(Boolean) : [];
-        if (!parts.length) {
-          if (spend !== 0) group.untracked = true;
-          continue;
-        }
-        for (const part of parts) {
-          const budgetId = key(part.campaignId);
-          if (budgetId) frequencies.set(budgetId, (frequencies.get(budgetId) || 0) + 1);
-        }
-        const partSpend = sum(parts, "spend");
-        if (partSpend === null || satang(partSpend - spend) !== 0 ||
-            parts.some(part => text(part.sup) && key(split(part.sup)?.supId) !== id)) {
-          group.untracked = group.incomplete = true;
-          continue;
-        }
-        group.parts.push(...parts);
-        if (date < dates[0]) continue;
-        for (const p of parts) {
-          const account = text(p.account);
-          if (account) {
-            accounts.add(account);
-            if (text(p.accountName) || !accountLabels[account]) accountLabels[account] = text(p.accountName) || account;
-          }
-          if (text(p.team)) teams.add(text(p.team));
-          if (text(p.tag)) tags.add(text(p.tag));
-        }
-      }
+      const { buckets, frequencies } = groupDay(rows, split, options.groups, date >= dates[0]);
       for (const [id, group] of buckets) {
+        if (date >= dates[0]) {
+          supNames.set(id, group.name);
+          for (const p of group.parts) {
+            if (p.account) {
+              accounts.add(p.account);
+              if (text(p.accountName) || !accountLabels[p.account]) accountLabels[p.account] = text(p.accountName) || p.account;
+            }
+            if (p.team) teams.add(p.team);
+            if (p.tag) tags.add(p.tag);
+            for (const field of dimensions) if (!p[field]) unknown[field].add(id);
+            if (p.manual) manual.add(id);
+          }
+        }
         const parts = filtered.length ? group.parts.filter(matches) : group.parts;
-        if (filtered.length && !parts.length) continue;
-        const ambiguous = !!filtered.length && (parts.length < group.parts.length || group.untracked);
-        const detailed = !group.untracked || filtered.length > 0;
-        const spend = filtered.length ? sum(parts, "spend") : group.spend;
+        if (!parts.length) continue;
+        const ambiguous = parts.length < group.parts.length;
+        const detailed = !parts.some(part => part.untracked);
+        const spend = ambiguous ? sum(parts, "spend") : group.spend;
         const budgets = detailed && !ambiguous ? dailyBudgets(parts, frequencies) : [];
         const allocations = budgets.length ? parts.map(p =>
           [key(p.account), key(p.campaignId), satang(p.budget)]).sort((a,b) => a[1].localeCompare(b[1])) : [];
         const day = {
           ...metrics(spend, ambiguous ? null : group.income, ambiguous ? null : group.orders,
             detailed ? sum(parts, "clicks") : null, detailed ? sum(parts, "impressions") : null),
-          date, missing: false, ambiguous, incomplete: group.incomplete, absent,
+          date, missing: false, ambiguous, incomplete: group.incomplete, absent, manual: parts.some(p => p.manual),
           commission: ambiguous ? null : group.commission, hasStatus: !ambiguous && group.hasStatus,
           budgets, budget: budgets.length ? budgets.reduce((a,b) => a + b, 0) : null,
           budgetScope: budgets.length ? JSON.stringify(allocations.map(([account,id]) => [account,id])) : null,
@@ -253,7 +282,7 @@
       const previous = summarize(history.slice(0, size));
       const item = {
         ...totals, name, daily, firstObserved, budget: daily.at(-1).budget, budgets: daily.at(-1).budgets || [],
-        commission: statusSummary(daily),
+        commission: statusSummary(daily), manual: daily.some(day => day.manual),
         budgetChanges: daily.some(day => day.budget > 0) && budgetChanges
           ? budgetChanges.compare(history).filter(change => change.date >= dates[0]) : [],
         missingDays: size - totals.activeDays,
@@ -286,11 +315,13 @@
     }
     return {
       items, endDate, startDate: dates[0], dates, missingDates: dates.filter(date => !source.get(date)?.length),
-      accounts: distinct([...accounts]), accountLabels, teams: distinct([...teams]), tags: distinct([...tags])
+      accounts: distinct([...accounts]), accountLabels, teams: distinct([...teams]), tags: distinct([...tags]),
+      supNames: distinct([...supNames.values()]), manualCount: manual.size,
+      unassigned: Object.fromEntries(dimensions.map(field => [field, unknown[field].size]))
     };
   }
 
-  const api = { analyze };
+  const api = { analyze, groupDay };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.AffSupInsights = api;
 })(typeof globalThis === "object" ? globalThis : this);

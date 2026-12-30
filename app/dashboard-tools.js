@@ -1,6 +1,7 @@
 /* Dashboard-only actions. No timers, remote credentials or ad mutations. */
 (function(root) {
   "use strict";
+  const { groupDay } = typeof module === "object" && module.exports ? require("./sup-insights") : root.AffSupInsights;
   const daysEnding = (end,count) => Array.from({length:count},(_,i) =>
     new Date(Date.parse(end+"T00:00:00Z") - 86400000*(count-i-1)).toISOString().slice(0,10));
   const fmt = new Intl.NumberFormat("th-TH",{maximumFractionDigits:2,minimumFractionDigits:2});
@@ -9,32 +10,26 @@
   const key = s => String(s || "").trim().toLowerCase();
 
   // A SUP may contribute costs to several accounts. Never divide a shared commission by guesswork.
-  function summarize(rows, dimension, splitSupName) {
+  function summarize(rows, dimension, splitSupName, labels) {
     const groups = new Map(), sources = new Map(), seen = new Map();
-    for (const row of rows) {
-      const sup = key(splitSupName(row.name).supId);
-      if (!sup || sup === "live สด" || row.platform === "Live สด") continue;
-      const parts = row._metaAds || [];
-      const income = Number(row.shopeeIncome||0) + Number(row.lazadaIncome||0);
-      const spend = Number(row.adCost||0);
-      if (!parts.length && !spend && !income) continue;
-      if (!sources.has(sup)) sources.set(sup,{income:0,segments:new Map()});
-      const source = sources.get(sup);
-      source.income += income;
-      const tracked = parts.length && Math.abs(parts.reduce((sum,p)=>sum+p.spend,0)-spend)<0.000001;
-      for (const part of tracked ? parts : [{spend}]) {
+    for (const [sup, total] of groupDay(rows, splitSupName, labels).buckets) {
+      if (sup === "live สด" || (!total.income && !total.spend && total.parts.every(p => p.untracked))) continue;
+      const source = {income:total.income,segments:new Map()};
+      sources.set(sup,source);
+      for (const part of total.parts) {
         const id = key(part[dimension]);
         const name = !id ? "ไม่ระบุ" : dimension === "team" ? "["+part.team+"]" :
-          part.accountName ? part.accountName+" · "+part.account : part.account;
+          part.accountName && part.accountName !== part.account ? part.accountName+" · "+part.account : part.account;
         if (!groups.has(id)) groups.set(id,{id,name,spend:0,income:0,count:0,shared:0,
           clicks:0,budget:0,active:0,paused:0,unknown:0});
         const group = groups.get(id);
         source.segments.set(id,group);
-        group.spend += part.spend;
+        group.spend += Number(part.spend);
+        if (part.manual) group.manual = true;
         if (group.clicks !== null) group.clicks = Number.isFinite(part.clicks) ? group.clicks+part.clicks : null;
         const status = key(part.status);
         const identity = key(part.campaignId);
-        if (!identity || !key(part.account) || seen.has(identity)) {
+        if (!identity || part.unverifiedAccount || !key(part.account) || seen.has(identity)) {
           if (seen.has(identity)) seen.get(identity).budget = null;
           group.unknown++;
           group.budget = null;
@@ -62,7 +57,7 @@
       cpc:g.clicks>0?g.spend/g.clicks:null})).sort((a,b)=>b.spend-a.spend);
   }
 
-  function showBreakdown(el, days, end, splitSupName) {
+  function showBreakdown(el, days, end, splitSupName, labels) {
     const doc = el.ownerDocument;
     function add(parent,tag,text) {
       const element = doc.createElement(tag);
@@ -96,8 +91,8 @@
       const key = groupBy.value;
       first.textContent = key === "team" ? "ทีม" : "บัญชี";
       const prior = daysEnding(date.value,2)[0];
-      const before = new Map(summarize(byDate.get(prior)||[],key,splitSupName).map(g=>[g.id,g.budget]));
-      const groups = summarize(byDate.get(date.value)||[],key,splitSupName);
+      const before = new Map(summarize(byDate.get(prior)||[],key,splitSupName,labels).map(g=>[g.id,g.budget]));
+      const groups = summarize(byDate.get(date.value)||[],key,splitSupName,labels);
       body.replaceChildren();
       for(const group of groups) {
         const tr = body.insertRow();
@@ -108,6 +103,7 @@
         if (group.profit !== null) tr.cells[3].className = group.profit>0?"aff-positive":group.profit<0?"aff-negative":"";
       }
       status.textContent = !groups.length ? "ไม่มีรายการวันนี้" : "ค่าแอดรวม " + money(groups.reduce((n,g)=>n+g.spend,0))+" บาท";
+      if (groups.some(g=>g.manual)) status.textContent += " · รวมกลุ่มที่กำหนดเองในเครื่อง";
       if (groups.some(g=>!g.id)) status.textContent += " · ยอดเก่าที่ยังไม่มีที่มาจะแสดงในกลุ่มไม่ระบุ";
     }
     groupBy.onchange = date.onchange = render;
@@ -119,11 +115,16 @@
     const area = el("insightsArea"), trigger = el("showInsights"), notice = el("insightsNotice");
     const breakdown = el("adBreakdown"), body = el("adBreakdownBody");
     const health = el("syncHealth");
+    let indexed;
+    try { indexed = root.indexedDB; } catch (_) { /* use temporary groups */ }
+    const groupStore = root.AffSupGroups.create(indexed);
+    let labels = new Map();
     let generation = 0, pending = false, history = [], sessionView = null;
     function clear() {
       generation++;
       pending = false;
       history = [];
+      labels = new Map();
       sessionView = null;
       area.hidden = true;
       notice.hidden = true;
@@ -165,13 +166,30 @@
       }
       if (dates.some(date=>!Array.isArray(known.get(date)?.rows))) throw Error("ยังอ่านข้อมูลได้ไม่ครบช่วง กรุณาลองใหม่");
       history = dates.map(date=>known.get(date));
-      if (breakdown.open) showBreakdown(body,history,end,splitSupName);
+      if (breakdown.open) showBreakdown(body,history,end,splitSupName,labels);
       return history;
     }
     const panel = root.AffInsightsPanel.bind({root:el("insightsPanel"),splitSupName,loadDays,
+      onImport(){
+        const input = el("facebookAdsFile");
+        input.closest("details").open = true;
+        input.closest(".import-box").scrollIntoView({block:"center"});
+        input.focus({preventScroll:true});
+      },
+      async saveGroups(names,patch){
+        const version = generation, view = sessionView;
+        if (!view || context().owner !== view.ownerId || context().view !== view)
+          throw Error("บัญชีหรือวันที่เปลี่ยนไป กรุณาวิเคราะห์ใหม่");
+        const result = await groupStore.update(view.ownerId,names,patch);
+        if (generation !== version || view !== sessionView || context().owner !== view.ownerId)
+          throw Error("เปลี่ยนบัญชีหรือปิดหน้าวิเคราะห์แล้ว");
+        labels = result.groups;
+        if (breakdown.open) showBreakdown(body,history,view.endDate,splitSupName,labels);
+        return result;
+      },
       onClose(){clear();trigger.focus({preventScroll:true});}});
     breakdown.addEventListener("toggle",()=>{
-      if (breakdown.open && sessionView) showBreakdown(body,history,sessionView.endDate,splitSupName);
+      if (breakdown.open && sessionView) showBreakdown(body,history,sessionView.endDate,splitSupName,labels);
     });
     trigger.addEventListener("click",async()=>{
       if (pending || !area.hidden) return invalidate();
@@ -184,9 +202,10 @@
       notice.hidden = false;
       notice.textContent = "กำลังอ่านยอด 7 วันและช่วงก่อนหน้า…";
       try {
-        const days = await loadDays(state.end,14);
+        const [days,local] = await Promise.all([loadDays(state.end,14),groupStore.load(state.owner)]);
         if (version!==generation) return;
-        panel.show(days,state.end);
+        labels = local.groups;
+        panel.show(days,state.end,local);
         area.hidden = false;
         notice.hidden = true;
         trigger.setAttribute("aria-expanded","true");

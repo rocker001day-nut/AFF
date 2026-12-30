@@ -210,3 +210,62 @@ test('only active reconciled commission statuses are attributed and shared SUPs 
     commissionBySup:new Map([['sup1',{completed:50,counts:{completed:2}}]])}).rows;
   assert.deepEqual(one([day(0,...replacement)]).commission,{approved:0,pending:0,completed:50,cancelled:0,unknown:0});
 });
+
+test('legacy and commission-only SUPs remain filterable in each unassigned group without duplicating money',()=>{
+  const records=[day(0,
+    {name:'Older',adCost:150,shopeeIncome:130},
+    {name:'Commission',lazadaIncome:45},
+    row(55,part({team:'',tag:''}),'Tracked'),
+    {name:'Tracked',lazadaIncome:25},
+    row(50,part({account:'22',campaignId:'b'}),'Complete'))];
+  const report=run(records);
+  assert.deepEqual(report.unassigned,{account:2,team:3,tag:3});
+  assert.deepEqual(report.supNames,['Commission','Complete','Older','Tracked']);
+  const list=opts=>run(records,opts).items.map(x=>x.name).sort();
+  assert.deepEqual(list({unassigned:['account','team','tag']}),['Commission','Older']);
+  assert.deepEqual(list({account:'11',unassigned:['team','tag']}),['Tracked']);
+  assert.equal(one(records,{account:'11'}).profit,-20);
+  assert.deepEqual(list({team:'NUT',unassigned:['account']}),[]);
+  assert.deepEqual(list({unassigned:['team']}),['Commission','Older','Tracked']);
+});
+
+test('manual groups fill only missing fields and never modify original ad rows or grant a verified budget',()=>{
+  const groups=new Map([['sup1',{account:'manual',team:'NEW',tag:'BOOST'}]]);
+  const records=[day(0,row(160)),day(1,{name:'sUp1',adCost:45,shopeeIncome:55}),
+    day(2,row(10,part({account:'',accountName:'',team:'',tag:'',campaign:'SUP1 [SWI] {P}'})))];
+  const original=structuredClone(records);
+  const r=run(records,{groups});
+  assert.deepEqual(r.accounts,['11','manual']);
+  assert.deepEqual(r.teams,['NEW','NUT','SWI']);
+  assert.deepEqual(r.tags,['BOOST','P']);
+  assert.deepEqual(r.unassigned,{account:0,team:0,tag:0});
+  assert.equal(r.manualCount,1);
+  const assigned=one(records,{groups,team:'NEW'});
+  assert.equal(assigned.spend,45);
+  assert.equal(assigned.profit,10);
+  assert.equal(assigned.cpc,null);
+  assert.equal(assigned.manual,true);
+  assert.equal(one(records,{groups,account:'11'}).profit,60);
+  assert.equal(one(records,{groups,team:'SWI'}).daily.at(-3).budget,null);
+  assert.equal(one(records,{groups}).profit,one(records).profit);
+  assert.deepEqual(records,original);
+});
+
+test('a partially unassigned shared SUP shows only its own costs, with no replicated commissions or clicks',()=>{
+  const records=[day(0,row(130),{name:'SUP1',adCost:15})];
+  const unknown=one(records,{unassigned:['account']});
+  assert.equal(unknown.spend,15);
+  assert.equal(unknown.profit,null);
+  assert.equal(unknown.clicks,null);
+  assert.equal(unknown.ambiguous,true);
+  const known=one(records,{account:'11'});
+  assert.equal(known.spend,100);
+  assert.equal(known.profit,null);
+  assert.equal(known.clicks,50);
+  assert.equal(one(records).profit,15);
+  assert.equal(one(records).clicks,null);
+  const mismatch=[day(0,{...row(120),adCost:180})];
+  assert.equal(one(mismatch,{unassigned:['team']}).profit,-60);
+  assert.equal(one(mismatch,{unassigned:['team']}).category,'review');
+  assert.deepEqual(run(mismatch).teams,[]);
+});

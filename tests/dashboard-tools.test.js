@@ -64,3 +64,20 @@ test('an owner or file switch during upload preview cannot save',async()=>{
   await assert.rejects(run(h.conf),/changed/);
   assert.equal(h.writes.length,0);
 });
+
+test('the daily account breakdown uses manual groups without overwriting reports, phony budgets or missing commissions',()=>{
+  const labels=new Map([['demo',{account:'Legacy account',team:'NUT'}]]);
+  const [group]=summarize([legacy],'account',split,labels);
+  assert.equal(group.name,'Legacy account');
+  assert.equal(group.profit,40);
+  assert.equal(group.manual,true);
+  assert.equal(group.budget,null);
+  assert.equal(group.cpc,null);
+  const items=summarize([day],'account',split,labels);
+  assert.deepEqual(items.map(i=>i.name),['A','B']);
+  assert.ok(items.every(i=>i.profit===null));
+  const [joined]=summarize([{...day,_metaAds:[parts[0]],adCost:100},{name:'demo',lazadaIncome:10}],'account',split,labels);
+  assert.equal(joined.profit,110);
+  assert.equal(joined.spend,100);
+  assert.equal(legacy._metaAds,undefined);
+});

@@ -58,9 +58,23 @@ body.dark #insightsPanel {
 #insightsPanel button.ip-close { font-size:21px; line-height:1; }
 #insightsPanel :is([data-ip=message],.ip-alert) { color:var(--warn); margin-bottom:8px; overflow-wrap:anywhere; }
 #insightsPanel .ip-controls, #insightsPanel .ip-find, #insightsPanel .ip-cards { display:grid; gap:10px; }
-#insightsPanel .ip-controls { grid-template-columns:1.6fr 1fr 1fr 1fr 1fr; }
+#insightsPanel .ip-controls { grid-template-columns:minmax(0,1.6fr) repeat(4,minmax(0,1fr)); }
 #insightsPanel .ip-controls label { min-width:0; display:grid; gap:4px; align-items:end; font-size:12px; color:var(--ip-caption); }
-#insightsPanel .ip-controls :is(input,select) { font-size:13px; }
+#insightsPanel .ip-controls :is(input,select) { font-size:13px; width:100%; text-overflow:ellipsis; }
+#insightsPanel select:hover { border-color:var(--ip-brand); }
+#insightsPanel option { background:var(--panel); color:var(--ink); }
+body.dark #insightsPanel { color-scheme:dark; }
+#insightsPanel .ip-sources {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-top:10px;
+  font-size:12px; line-height:1.6; color:var(--ip-caption);
+}
+#insightsPanel .ip-sources span { flex:1 1 270px; }
+#insightsPanel .ip-sources button {
+  min-height:34px; padding:6px 12px; font-size:13px;
+  color:var(--ip-brand); border-color:var(--ip-outline); white-space:normal;
+}
+#insightsPanel .ip-sources [data-action=groups] { background:var(--ip-wash); }
+#insightsPanel .ip-saved:not(:empty) { margin-top:8px; color:var(--ip-brand); overflow-wrap:anywhere; }
 #insightsPanel .ip-cards { grid-template-columns:repeat(5,minmax(0,1fr)); margin:16px 0 6px; }
 #insightsPanel .ip-cards button {
   display:grid;
@@ -157,6 +171,8 @@ body.dark #insightsPanel {
   #insightsPanel .ip-daily > div { grid-template-columns:46px repeat(4,90px) repeat(2,65px); min-width:556px; }
 }
 @container (max-width:620px) {
+  #insightsPanel .ip-sources span { flex-basis:100%; }
+  #insightsPanel .ip-sources button { flex:1 1 auto; min-height:40px; }
   #insightsPanel .ip-head { display:grid; grid-template-columns:minmax(0,1fr) auto; }
   #insightsPanel .ip-range { grid-column:1/-1; grid-row:2; }
   #insightsPanel .ip-title h3 { font-size:16px; }

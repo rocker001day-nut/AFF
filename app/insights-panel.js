@@ -1,4 +1,4 @@
-/* On-demand reporting only. No network or storage access outside injected loadDays. */
+/* On-demand reporting only. Daily reads and browser-local groups are injected by the dashboard. */
 (function (host) {
   "use strict";
   const categories = {
@@ -19,6 +19,11 @@
   const shortDate = date => day(date).slice(0, 5);
   const list = values => (values || []).join(", ");
   const teamLabel = name => "[" + name + "]";
+  const dimensions = ["account", "team", "tag"];
+  const labels = { account:"บัญชี", team:"ทีม", tag:"ป้าย" };
+  // Reserve colon-prefixed menu actions without confusing them with imported names.
+  const menuValue = value => value.startsWith(":") ? ":" + value : value;
+  const rawValue = value => value.startsWith("::") ? value.slice(1) : value;
   const cards = [
     ["all", "ทั้งหมด", () => true],
     ["loss3", "ขาดทุน ≥ 3 วันติด", x => x.lossStreak >= 3],
@@ -70,7 +75,7 @@
     setTimeout(() => URL.revokeObjectURL(href), 1500);
   }
   function options(values, labelFn) {
-    return values.map(x => '<option value="' + esc(x) + '">' + esc(labelFn(x)) + '</option>').join("");
+    return values.map(x => '<option value="' + esc(menuValue(x)) + '">' + esc(labelFn(x)) + '</option>').join("");
   }
 
   const markup = `
@@ -94,6 +99,13 @@
       <label>เกณฑ์ CPC (บาท)<input data-field="threshold" type="number" min="0" step="any" value="1" inputmode="decimal"></label>
       <label>ขาดทุนติดกัน (วัน)<input data-field="minDays" type="number" min="1" max="7" step="1" value="3" inputmode="numeric"></label>
     </div>
+    <div class="ip-sources">
+      <span data-ip="sources"></span>
+      <button type="button" data-action="groups" aria-expanded="false" aria-controls="supGroupEditor">จัดกลุ่ม SUP</button>
+      <button type="button" data-action="import">ไปที่อัปโหลด Facebook Ads</button>
+    </div>
+    <div data-ip="saved" role="status" class="ip-saved"></div>
+    <div id="supGroupEditor" data-ip="editor" hidden></div>
     <div class="ip-cards" data-ip="cards" role="group" aria-label="กรองตามผลรายวัน"></div>
     <div class="ip-notes" data-ip="notes"></div>
     <div class="ip-find">
@@ -170,7 +182,7 @@
     </div>`;
   }
   function row(x, index, period, checked, expanded, labels) {
-    const badges = [...x.teams.map(teamLabel),...x.tags.map(t => "{" + t + "}")].join(" ");
+    const badges = [...x.teams.map(teamLabel),...x.tags.map(t => "{" + t + "}"),...(x.manual ? ["จัดกลุ่มเอง"] : [])].join(" ");
     const trend = x.daily.slice(-7).map(d => `<i class="${tone(d.profit)}" title="${shortDate(d.date)} · ${sign(d.profit)}"></i>`).join("");
     const streak = x.lossStreak ? "ขาดทุน " + x.lossStreak + " วันติด" : x.winStreak ? "กำไร " + x.winStreak + " วันติด" : "";
     const financial = (label, n) => `<td data-label="${label}" class="${tone(n)}">${sign(n)}</td>`;
@@ -189,13 +201,58 @@
     </tr>${expanded ? '<tr class="ip-expanded"><td colspan="' + (period > 7 ? 9 : 8) + '">' + detail(x,period,labels) + '</td></tr>' : ""}`;
   }
 
-  function bind({ root, onClose, splitSupName, loadDays, analyze = host.AffSupInsights.analyze }) {
+  function bind({ root, onClose, splitSupName, loadDays, onImport, saveGroups,
+    openEditor = host.AffSupGroupEditor?.open, analyze = host.AffSupInsights.analyze }) {
     const field = name => root.querySelector('[data-field="' + name + '"]');
     const part = name => root.querySelector('[data-ip="' + name + '"]');
     const action = name => root.querySelector('[data-action="' + name + '"]');
     let days, endDate, period, result, filtered, card, page, expanded, coverage, generation = 0;
     const selected = new Set();
     let pendingPeriod;
+    let groups = new Map(), temporary = false, session = 0;
+    const lastChoice = {};
+    const assignable = name => name.toLowerCase() !== "ไม่ระบุ sup";
+    const canEdit = () => !!(saveGroups && openEditor && result.supNames.some(assignable));
+
+    function closeEditor() {
+      const el = part("editor");
+      el.hidden = true;
+      el.replaceChildren?.();
+      action("groups").setAttribute("aria-expanded","false");
+    }
+    function editGroups(focus) {
+      if (!canEdit()) return;
+      const el = part("editor"), current = session;
+      if (el.hidden === false) {
+        el.querySelector?.('[data-sg="' + (focus || "search") + '"]')?.focus();
+        return;
+      }
+      part("saved").textContent = "";
+      action("groups").setAttribute("aria-expanded","true");
+      openEditor({el, focus, names:result.supNames.filter(assignable), groups,
+        selected:[...selected].map(x=>x.name).filter(assignable),
+        accounts:result.accounts, accountLabels:result.accountLabels, teams:result.teams, tags:result.tags,
+        onClose(){ closeEditor(); action("groups").focus({preventScroll:true}); },
+        async onSave(names, patch) {
+          if (current !== session || !result) return;
+          const state = await saveGroups(names,patch);
+          if (current !== session || !result) return;
+          groups = state.groups;
+          temporary = state.temporary;
+          closeEditor();
+          for (const k of dimensions) field(k).value = "";
+          render();
+          const edited = dimensions.filter(k => patch[k]);
+          const changes = edited.map(k => labels[k] + " " + patch[k]);
+          const unavailable = edited.filter(k => !result[k+"s"].includes(patch[k])).map(k => labels[k]);
+          part("saved").textContent = (temporary ? "จำไว้ชั่วคราว" : "บันทึกในเบราว์เซอร์นี้แล้ว") +
+            " · " + names.length + " SUP · " + (changes.join(" · ") || "ลบค่าที่ตั้งเองแล้ว") +
+            (unavailable.length ? " · ค่าที่ตั้งเองสำหรับ" + unavailable.join(" / ") + " ยังไม่ปรากฏในช่วงนี้ เพราะมีข้อมูลจากไฟล์อยู่แล้ว" :
+              " · ใช้ค่าจากไฟล์ก่อนเสมอ");
+          action("groups").focus();
+        }
+      });
+    }
 
     function simulation(chosen) {
       const percent = field("change").valueAsNumber, floor = field("floor").valueAsNumber;
@@ -246,16 +303,21 @@
     function setOptions(key, values, label, format) {
       const select = field(key);
       const old = select.value;
-      select.innerHTML = '<option value="">' + label + '</option>' + options(values, format);
-      select.value = values.includes(old) ? old : "";
-      select.disabled = !values.length;
+      const count = result.unassigned[key];
+      select.innerHTML = '<option value="">' + label + '</option>' + options(values, format) +
+        (count ? '<option value=":missing">ยังไม่ระบุ' + labels[key] + ' (' + count + ' SUP)</option>' : "") +
+        (canEdit() ? '<option value=":edit">＋ จัดกลุ่ม SUP เอง…</option>' : "") +
+        (onImport ? '<option value=":import">อัปโหลด Facebook Ads…</option>' : "");
+      select.value = (old === ":missing" ? count : values.includes(rawValue(old))) ? old : "";
+      lastChoice[key] = select.value;
       return select.value !== old;
     }
     function render() {
       const calculate = () => analyze(days, {
         endDate, window: period, splitSupName, threshold: field("threshold").valueAsNumber,
-        minDays: field("minDays").valueAsNumber, account: field("account").value,
-        team: field("team").value, tag:field("tag").value
+        minDays: field("minDays").valueAsNumber, groups,
+        unassigned: dimensions.filter(k => field(k).value === ":missing"),
+        ...Object.fromEntries(dimensions.map(k=>[k,rawValue(field(k).value)]))
       });
       result = calculate();
       const changes = [
@@ -267,6 +329,14 @@
         setOptions("tag",result.tags,"ทุกป้าย",t => "{" + t + "}")
       ];
       if (changes.some(Boolean)) result = calculate();
+      action("groups").hidden = !canEdit();
+      action("import").hidden = !onImport;
+      const empty = dimensions.filter(k => !result[k+"s"].length).map(k => labels[k]);
+      const hint = !result.supNames.some(assignable) ? "ยังไม่มี SUP ที่ระบุชื่อในช่วงนี้ ลองเปลี่ยนช่วงวันหรือนำเข้าไฟล์" :
+        empty.length ? "ยังไม่มีข้อมูล" + empty.join(" / ") + " ในช่วงนี้ เลือกกลุ่มที่ยังไม่ระบุหรือจัดกลุ่มเองได้" :
+        "กรองจากข้อมูลรายวันในช่วงที่เลือก";
+      part("sources").textContent = hint + (result.manualCount ? " · ใช้กลุ่มที่ตั้งเอง " + result.manualCount + " SUP" : "") +
+        (temporary ? " · บันทึกในเครื่องไม่ได้ กลุ่มที่ตั้งเองจะอยู่จนกว่าจะโหลดหน้าใหม่" : "");
       selected.clear();
       field("minDays").max = String(period);
       part("dates").textContent = day(result.startDate) + " – " + day(result.endDate) + " · Shopee + Lazada ไม่รวม Live";
@@ -317,6 +387,8 @@
       }
       root.removeAttribute("aria-busy");
       if (next === period) return;
+      if (part("editor").hidden === false) closeEditor();
+      part("saved").textContent = "";
       period = next;
       if (field("minDays").valueAsNumber > period) field("minDays").value = String(period);
       render();
@@ -324,6 +396,9 @@
 
     function reset() {
       ++generation;
+      ++session;
+      groups = new Map();
+      temporary = false;
       pendingPeriod = null;
       selected.clear();
       days = endDate = result = filtered = expanded = null;
@@ -331,8 +406,10 @@
       root.hidden = true;
       root.replaceChildren();
     }
-    function show(input, end) {
+    function show(input, end, local = {}) {
       reset();
+      groups = local.groups || new Map();
+      temporary = !!local.temporary;
       days = input;
       coverage = Math.max(14, days.length);
       endDate = end;
@@ -364,6 +441,8 @@
       }
       switch (data.action) {
         case "close": reset(); onClose?.(); break;
+        case "groups": if (part("editor").hidden === false) closeEditor(); else editGroups(); break;
+        case "import": onImport?.(); break;
         case "clear":
           card = "all";
           for (const key of ["account","team","tag","search","status"]) field(key).value = "";
@@ -389,6 +468,13 @@
       if (!result) return;
       const node = event.target;
       const key = node.dataset.field;
+      if (dimensions.includes(key) && [":edit",":import"].includes(node.value)) {
+        const command = node.value;
+        node.value = lastChoice[key] || "";
+        if (command === ":edit") editGroups(key);
+        else onImport?.();
+        return;
+      }
       if (node.dataset.index != null) {
         const item = filtered[Number(node.dataset.index)];
         if (node.checked) selected.add(item);
