@@ -186,13 +186,12 @@ test('invalid files propagate failure so the upload handler retains the file', a
 });
 test('retrying the same Facebook daily report replaces spend rather than doubling it', async () => {
   let saved=[{name:'SUP',adCost:40,shopeeIncome:100}];
-  const ctx=context(['saveFacebookAdsGroupsByDate'],{
-    loadRowsForImportDate:async()=>saved.map(x=>({...x})),
-    normalizeSupName:s=>s.toLowerCase(),facebookAdsRowFromGroup:g=>({name:g.supName,adCost:g.adCost}),
-    saveRowsForImportDate:async(date,rows)=>{saved=rows;},showImportedDateView(){},loadCurrentView:async()=>{}
-  });
-  const groups=new Map([['2026-10-28',[{supName:'SUP',adCost:50}]]]);
-  await ctx.saveFacebookAdsGroupsByDate(groups);await ctx.saveFacebookAdsGroupsByDate(groups);
+  const {merge}=require('../app/meta-import');
+  const parts=[{sup:'SUP',account:'A',campaign:'first',spend:50}];
+  // Pre-account history requires the user's explicit choice to replace.
+  assert.throws(()=>merge(saved,parts,{mode:'merge'}));
+  saved=merge(saved,parts,{mode:'replace'}).rows;
+  saved=merge(saved,parts,{mode:'merge'}).rows;
   assert.equal(saved[0].adCost,50);assert.equal(saved[0].shopeeIncome,100);
 });
 

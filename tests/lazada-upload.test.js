@@ -6,7 +6,7 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 const part = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
 const context = vm.createContext({
-  AffAffiliateImports: require('../app/affiliate-imports'),
+  AffCommissionStatus: require('../app/commission-status'), AffAffiliateImports: require('../app/affiliate-imports'),
   document: { getElementById: () => ({ value: 'add' }) }
 });
 vm.runInContext([

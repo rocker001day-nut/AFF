@@ -217,7 +217,7 @@ test('real date-saving path retries a partly completed multi-day import without 
   let fail = true;
   let writes = 0;
   const ctx = context(['platformFromRow', 'saveAffiliateGroupsByDate'], {
-    AffAffiliateImports: imports,
+    AffCommissionStatus: require('../app/commission-status'), AffAffiliateImports: imports,
     loadRowsForImportDate: async date => plain(saved.get(date) || []),
     saveRowsForImportDate: async (date, rows) => {
       if (date === '2026-11-13' && fail) { fail = false; throw Error('connection interrupted'); }
@@ -263,7 +263,7 @@ for (const platform of ['Shopee', 'Lazada']) {
       'cellText', 'groupRowsByDateAndSup', 'normalizeSupName', 'lazadaSupColumn', 'groupLazadaRows', 'platformFromRow',
       'normalizeCampaignRow', 'saveAffiliateGroupsByDate', 'importAffiliateFile'];
     const ctx = context(names, {
-      AffAffiliateImports: imports, document: { getElementById: () => mode },
+      AffCommissionStatus: require('../app/commission-status'), AffAffiliateImports: imports, document: { getElementById: () => mode },
       loadRowsForImportDate: async date => plain(saved.get(date) || []),
       saveRowsForImportDate: async (date, rows) => saved.set(date, plain(rows.map(ctx.normalizeCampaignRow))),
       showImportedDateView() {}, loadCurrentView: async () => {},
@@ -467,7 +467,7 @@ function reviewHarness(platform) {
     'groupRowsByDateAndSup', 'normalizeSupName', 'lazadaSupColumn', 'groupLazadaRows', 'platformFromRow',
     'normalizeCampaignRow', 'campaignDataFingerprint', 'reviewAffiliateImport', 'saveAffiliateGroupsByDate',
     'importAffiliateFile'], {
-    AffAffiliateImports: imports,
+    AffCommissionStatus: require('../app/commission-status'), AffAffiliateImports: imports,
     activeCampaignImportOwner: 'demo', assertCampaignOwner: owner => assert.equal(owner, 'demo'),
     document: { getElementById: id => controls[id] ||= {} },
     pendingCampaignFile: () => selectedFile, money: String, dateRangeLabel: dates => dates.join(','),

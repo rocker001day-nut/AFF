@@ -13,6 +13,7 @@
         typeof item.sup === "string" && Number.isFinite(item.income) && Number.isFinite(item.orders))
       .map(item => ({ id: item.id, platform: item.platform, sup: item.sup,
         income: item.income, orders: item.orders, active: item.active !== false,
+        ...(item.statuses ? { statuses:{...item.statuses} } : {}),
         ...(item.balanced === true ? { balanced: true } : {}) }));
   }
 
@@ -176,6 +177,16 @@
       }
       if (id) {
         const record = { id, platform, sup: key, income: group.total, orders: group.orders, active: true };
+        // Store compact aggregates only. No raw order IDs or customer information.
+        const status = options.commissionBySup?.get(key);
+        if (status) {
+          const amounts = {};
+          for (const type of ["approved","pending","completed","cancelled","unknown"]) {
+            if (Number.isFinite(status[type]) && status.counts?.[type]) amounts[type]=status[type];
+          }
+          const sum = Object.values(amounts).reduce((a,b)=>add(a,b),0);
+          if (Object.keys(amounts).length && Math.abs(sum-record.income)<0.000001) record.statuses=amounts;
+        }
         // Remember a genuine zero even when a manual or pre-history balance
         // offsets the imported amount. It is not a cleared cell on retry.
         for (const entry of entries) if (entry.platform === platform) delete entry.balanced;
@@ -190,7 +201,7 @@
       incomeChange = add(incomeChange, number(row[field]) - previous);
     }
     return { rows: rows.filter(row => number(row.shopeeIncome) !== 0 || number(row.lazadaIncome) !== 0 ||
-      number(row.adCost) !== 0 || number(row.orders) !== 0 || row._affiliateImports?.length),
+      number(row.adCost) !== 0 || number(row.orders) !== 0 || row._affiliateImports?.length || row._metaAds?.length),
       appliedGroups, skippedGroups, restoredGroups: restored.size, incomeChange };
   }
   const api = { fingerprint, merge };

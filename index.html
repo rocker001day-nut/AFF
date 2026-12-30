@@ -2894,6 +2894,8 @@ body.dark .aff-account-bar .auth-card { background:var(--panel); }
 </style>
 <link rel="stylesheet" href="app/edit-post.css">
   <link rel="stylesheet" href="app/sup-history.css?v=20261230-2">
+  <link rel="stylesheet" href="app/insights-panel.css?v=20261230-3">
+  <link rel="stylesheet" href="app/dashboard-tools.css?v=20261230-3">
   <link rel="stylesheet" href="app/facebook-publisher.css?v=20261023-extension1">
   <script data-aff-bundle>
 (function (root) {
@@ -3226,11 +3228,12 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         <div class="import-box cost facebook">
           <span class="step-label">ต้นทุน 1</span>
           <h2>Facebook Ads</h2>
-          <p>นำเข้าค่าแอด: ใช้วันที่จากคอลัมน์ A, อ่านชื่อ SUP จาก C หลังคำแรกที่คั่นด้วย _ หรือ - และรวมค่าแอดเข้าแถว SUP เดียวกัน</p>
-          <input id="facebookSpendColumn" type="text" placeholder="คอลัมน์ค่าแอด เช่น D หรือเว้นว่างให้เดาอัตโนมัติ">
+          <p>ใช้รายงานแยกรายวัน มีชื่อแคมเปญและยอดใช้จ่าย เพิ่มรหัสบัญชี รหัสแคมเปญ คลิกลิงก์ และการแสดงผล เพื่อวิเคราะห์แยกทีม</p>
+          <input id="facebookAdAccount" type="text" maxlength="100" autocomplete="off" aria-label="บัญชีโฆษณาสำหรับแถวที่ไม่ระบุบัญชี" placeholder="ชื่อบัญชีเมื่อไฟล์ไม่มี เช่น ads mission 1">
+          <input id="facebookSpendColumn" type="text" maxlength="3" aria-label="ระบุคอลัมน์ค่าแอดเอง" placeholder="อ่าน Amount spent อัตโนมัติ หรือระบุ เช่น D">
           <input id="facebookAdsFile" type="file" accept=".xlsx,.xls,.csv">
-          <button class="btn upload" id="confirmFacebookAdsUpload" type="button">↑ ยืนยันอัปโหลด Facebook Ads</button>
-          <div class="import-status" id="facebookAdsStatus">ยังไม่ได้อัปโหลดไฟล์</div>
+          <button class="btn upload" id="confirmFacebookAdsUpload" type="button">ตรวจสอบไฟล์ Facebook Ads</button>
+          <div class="import-status" id="facebookAdsStatus" role="status">ยังไม่ได้อัปโหลดไฟล์</div>
         </div>
 
         <div class="import-box manual live">
@@ -3260,7 +3263,14 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       <div class="panel-heading">
         <div>
           <h2>ภาพรวมกำไร</h2>
-          <p>เลือกวันที่และรายการที่อยากดู แล้วมาดูยอดไปด้วยกัน</p>
+          <p>เลือกวันสิ้นสุดเพื่อดูผลราย SUP ย้อนหลังได้ถึง 30 วัน</p>
+        </div>
+        <div class="aff-tools-buttons">
+          <button type="button" class="btn" id="showSyncHealth" aria-haspopup="dialog">พื้นที่และการซิงก์</button>
+          <button type="button" class="btn primary" id="showInsights" aria-controls="insightsArea" aria-expanded="false" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19h16M6 15v-4m6 4V5m6 10V8"/></svg>
+            <span>วิเคราะห์แอด</span>
+          </button>
         </div>
       </div>
       <div class="date-bar">
@@ -3276,6 +3286,15 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         <button class="btn" id="syncCampaignNow" type="button">ซิงก์ตอนนี้</button>
         <div class="save-status" id="saveStatus">บันทึกอัตโนมัติตามวันที่</div>
         <div class="save-status" id="campaignSyncStatus" role="status" aria-live="polite">กำลังตรวจการซิงก์…</div>
+      </div>
+
+      <div id="insightsNotice" role="status" hidden></div>
+      <div id="insightsArea" hidden>
+        <section id="insightsPanel" hidden></section>
+        <details id="adBreakdown" class="aff-breakdown">
+          <summary>สรุปค่าแอดแยกบัญชีและทีม · เทียบงบรายวัน</summary>
+          <div id="adBreakdownBody"></div>
+        </details>
       </div>
 
       <div class="toolbar">
@@ -4018,10 +4037,39 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     </div>
   </dialog>
 
+  <dialog class="confirm-dialog affiliate-review" id="metaReview" aria-labelledby="metaTitle">
+    <form class="confirm-content" method="dialog">
+      <h2 id="metaTitle">ตรวจสอบค่าแอด Facebook</h2>
+      <div class="aff-file-line"><strong data-meta-file></strong><small data-meta-dates></small></div>
+      <div class="aff-file-stat">ค่าแอดในไฟล์ที่อ่านได้ <strong data-meta-total></strong><small data-meta-accounts></small><small data-meta-coverage></small></div>
+      <div data-meta-warnings role="status" hidden></div>
+      <b>ยอดค่าแอดรวมของวันที่นำเข้า ก่อนและหลังบันทึก</b>
+      <label><input type="radio" name="metaMode" value="merge">
+        <span><strong>รวมแยกบัญชีและแคมเปญ</strong><small>อัปเดตรายการเดิม เพิ่มรายการใหม่ เก็บบัญชีอื่นไว้</small><small data-meta-merge></small></span>
+      </label>
+      <label><input type="radio" name="metaMode" value="replace">
+        <span><strong>แทนที่ทุกบัญชีของ SUP ที่ตรงกัน</strong><small>ใช้เมื่อไฟล์มียอดครบทุกบัญชีของ SUP นั้น ค่าคอมจะคงเดิม</small><small data-meta-replace></small></span>
+      </label>
+      <details class="aff-preview-list"><summary data-meta-summary></summary>
+        <div class="aff-preview-table"><table><thead><tr><th>วันที่</th><th>SUP</th><th>บัญชีหลังรวม</th><th>เดิม</th><th>ใหม่</th><th>ส่วนต่าง</th></tr></thead><tbody data-meta-rows></tbody></table></div>
+      </details>
+      <div class="confirm-actions"><button class="btn" value="cancel" autofocus>ยกเลิก</button><button class="btn upload" data-meta-accept value="confirm" disabled>ยืนยัน</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="confirm-dialog" id="syncHealth" aria-labelledby="healthTitle">
+    <form class="confirm-content" method="dialog">
+      <h2 id="healthTitle">พื้นที่และการซิงก์</h2>
+      <div id="healthContent" role="status"></div>
+      <div class="confirm-actions"><button class="btn primary" value="close" autofocus>ปิด</button></div>
+    </form>
+  </dialog>
+
   <dialog class="confirm-dialog affiliate-review" id="affiliateReview" aria-labelledby="affiliateTitle">
     <form class="confirm-content" method="dialog">
       <h2 id="affiliateTitle">ตรวจสอบยอดก่อนอัปโหลด</h2>
       <p><span id="affiliateFileName"></span><br><strong id="affiliateDates"></strong></p>
+      <p id="affiliateStatuses" hidden></p>
       <p id="affiliateNotice" role="status" hidden></p>
       <label>
         <input type="radio" name="mode" value="add">
@@ -4088,11 +4136,18 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="app/campaign-sync.js?v=20261029-3"></script>
   <script src="app/campaign-import-store.js?v=20261112-1"></script>
-  <script src="app/affiliate-imports.js?v=20261228-1"></script>
+  <script src="app/commission-status.js?v=20261230-3"></script>
+  <script src="app/affiliate-imports.js?v=20261230-3"></script>
   <script src="app/campaign-view-store.js?v=20261230-1"></script>
   <script src="app/campaign-read.js?v=20261230-1"></script>
   <script src="app/campaign-ranking.js?v=20261221-1"></script>
   <script src="app/sup-history.js?v=20261230-2"></script>
+  <script src="app/meta-import.js?v=20261230-3"></script>
+  <script src="app/meta-review.js?v=20261230-3"></script>
+  <script src="app/budget-changes.js?v=20261230-3"></script>
+  <script src="app/sup-insights.js?v=20261230-3"></script>
+  <script src="app/insights-panel.js?v=20261230-3"></script>
+  <script src="app/dashboard-tools.js?v=20261230-3"></script>
   <script>
     const rowsEl = document.getElementById("campaignRows");
     const campaignTotalsRow = document.getElementById("campaignTotalsRow");
@@ -6117,14 +6172,13 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       const backups = readCampaignBackups();
       const fingerprint = backupRowsFingerprint(normalizedRows);
       const latestSameDate = backups.find((backup) => backup.date === date);
-      if (latestSameDate && latestSameDate.fingerprint === fingerprint) return;
+      if (latestSameDate && backupRowsFingerprint(latestSameDate.rows) === fingerprint) return;
       const entry = {
         id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
         date,
         reason,
         createdAt: new Date().toISOString(),
-        rows: normalizedRows,
-        fingerprint
+        rows: normalizedRows
       };
       const nextBackups = [entry, ...backups]
         .filter((backup, index, all) => all.filter((item) => item.date === backup.date).indexOf(backup) < 8);
@@ -6181,6 +6235,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
 
     function updateEditState() {
       const isReadOnly = isRangeView || isLoadingRows || campaignUploadActive || campaignViewReadFailed;
+      dashboardTools.viewChanged(isLoadingRows || campaignUploadActive || campaignViewReadFailed || !loadedCampaignView);
       if (!loadedCampaignView || campaignUploadActive) supHistory.reset();
       else if (!isLoadingRows) supHistory.refresh();
       document.body.classList.toggle("range-view-active", isReadOnly);
@@ -6217,6 +6272,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       if ((currentUser?.id || null) !== (user?.id || null)) {
         latestLoadToken += 1;
         loadedCampaignView = null;
+        dashboardTools.accountChanged();
         appModuleLoads.clear();
         aiOfficePageEl.inert = dormPageEl.inert = false;
         isLoadingRows = true;
@@ -6468,6 +6524,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         const records = await fetchCampaignRecordsRange(view.startDate, view.endDate, true, previous);
         if (superseded() || version !== campaignSync.version(ownerId) || !records.length) return;
         if (records.every(record => record.revision && record.revision === view.records?.get(record.record_date)?.revision)) {
+          view.confirmedAt = now;
           // History may include dates outside this view. Expire it lazily, without a network request.
           if (now - view.historyCheckedAt >= 300000) {
             view.historyCheckedAt = now;
@@ -6908,6 +6965,8 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         shopeeIncome: Number(row.shopeeIncome || 0),
         lazadaIncome: Number(row.lazadaIncome || 0),
         adCost: Number(row.adCost || 0),
+        ...(Array.isArray(row._metaAds) && row._metaAds.length
+          ? { _metaAds: row._metaAds.map(part => ({ ...part })) } : {}),
         ...(Array.isArray(row._affiliateImports) && row._affiliateImports.length
           ? { _affiliateImports: row._affiliateImports.map(entry => ({ ...entry })) } : {})
       };
@@ -6998,7 +7057,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       rememberedCampaignUploads.set(platform, marker);
       marker.promise = campaignImportStore.put(platform, file, marker.ownerId, importMode).then(record => {
         marker.record = record;
-        if (rememberedCampaignUploads.get(platform) === marker) statusEl.textContent = "เลือกไฟล์ " + file.name + (modeId ? " แล้ว · กดตรวจสอบไฟล์เพื่อเลือกวิธีรวมยอด" : " แล้ว · กดยืนยันอัปโหลดเพื่อส่งขึ้นคลาวด์");
+        if (rememberedCampaignUploads.get(platform) === marker) statusEl.textContent = "เลือกไฟล์ " + file.name + " แล้ว · กดตรวจสอบไฟล์เพื่อเลือกวิธีรวมยอด";
         return record;
       }).catch(error => {
         if (rememberedCampaignUploads.get(platform) === marker) {
@@ -7035,7 +7094,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           if (modeId) document.getElementById(modeId).value = record.importMode || "add";
           const statusEl = document.getElementById(campaignUploadControls[record.platform].status);
           statusEl.className = "import-status";
-          statusEl.textContent = "จำไฟล์เดิมไว้แล้ว: " + record.file.name + (modeId ? " · กดตรวจสอบไฟล์ต่อได้เลย" : " · กดยืนยันอัปโหลดต่อได้ ไม่ต้องเลือกไฟล์ใหม่");
+          statusEl.textContent = "จำไฟล์เดิมไว้แล้ว: " + record.file.name + " · กดตรวจสอบไฟล์ต่อได้เลย";
         }
       } catch (error) {
         setCampaignSyncStatus("อ่านไฟล์ที่จำไว้ไม่สำเร็จ: " + (error.message || error));
@@ -7100,10 +7159,11 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         }
         activeCampaignImportOwner = ownerId;
         // Affiliate files use their own dates. Leave the current view alone on cancellation.
-        if (!modeControl) await ensureSelectedSingleDateLoaded();
+        if (!modeControl && platform !== "Facebook") await ensureSelectedSingleDateLoaded();
         const result = await importAction(importMode, rememberMode);
         assertCampaignOwner(ownerId);
         if (!result || (!result.cancelled && !await flushCampaignOutbox())) throw Error("ยังยืนยันยอดบนคลาวด์ไม่ได้ เก็บไฟล์และคิวไว้ส่งซ้ำแล้ว");
+        if (result.cancelled && result.keepFile) return false;
         try { await campaignImportStore.remove(record.id, record.revision); }
         catch (error) { console.warn("Could not remove upload backup", error); }
         if (pendingCampaignFile(platform) === file) {
@@ -7117,7 +7177,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       } catch (error) {
         // Keep the durable File for retry but let the picker fire "change"
         // even if a corrected export has the very same name and path.
-        if (modeControl && pendingCampaignFile(platform) === file) {
+        if (pendingCampaignFile(platform) === file) {
           document.getElementById(campaignUploadControls[platform].input).value = "";
         }
         statusEl.textContent = (error.message || error) + (retained ? " · จำไฟล์ไว้แล้ว ไม่ต้องเลือกใหม่" : "");
@@ -7250,41 +7310,6 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       statusEl.textContent = `บันทึกค่าแอด Live สดแล้ว ${uniqueDates.length} วัน (${dateRangeLabel(uniqueDates)}): รวม ${money(totalAds)}`;
     }
 
-    function facebookAdsRowFromGroup(group) {
-      return {
-        platform: "ไม่มียอด",
-        name: group.supName,
-        orders: 0,
-        shopeeIncome: 0,
-        lazadaIncome: 0,
-        adCost: Number(group.adCost || 0)
-      };
-    }
-
-    async function saveFacebookAdsGroupsByDate(groupsByDate) {
-      const dates = [...groupsByDate.keys()].sort();
-      let totalAds = 0;
-      let totalSupGroups = 0;
-
-      for (const date of dates) {
-        const rows = await loadRowsForImportDate(date);
-        const groups = groupsByDate.get(date) || [];
-        groups.forEach((group) => {
-          totalAds += Number(group.adCost || 0);
-          totalSupGroups += 1;
-          const existing = rows.find(row => normalizeSupName(row.name) === normalizeSupName(group.supName));
-          // A daily report replaces this SUP's spend so retrying a retained file cannot double it.
-          if (existing) existing.adCost = Number(group.adCost || 0);
-          else rows.push(facebookAdsRowFromGroup(group));
-        });
-        await saveRowsForImportDate(date, rows);
-      }
-
-      showImportedDateView(dates);
-      await loadCurrentView();
-      return { dates, totalAds, totalSupGroups };
-    }
-
     function dateRangeLabel(dates) {
       if (!dates.length) return "";
       return dates.length === 1 ? dates[0] : `${dates[0]} ถึง ${dates[dates.length - 1]}`;
@@ -7395,103 +7420,55 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return sup.split("-")[0].trim();
     }
 
-    function detectSpendColumn(rows) {
-      const keywords = ["amount spent", "spend", "cost", "ค่าใช้จ่าย", "จำนวนเงินที่ใช้จ่าย", "ยอดใช้จ่าย", "เงินที่ใช้"];
-      const maxRows = Math.min(rows.length, 10);
-      for (let rowIndex = 0; rowIndex < maxRows; rowIndex += 1) {
-        const row = rows[rowIndex] || [];
-        for (let columnIndex = 0; columnIndex < row.length; columnIndex += 1) {
-          const header = cellText(row[columnIndex]).toLowerCase();
-          if (keywords.some((keyword) => header.includes(keyword))) {
-            return columnIndex;
-          }
-        }
+    async function readMetaImportDays(dates) {
+      // Fetch only dates covered by the file. Rechecks fetch stamps when unchanged.
+      const snapshot = new Map();
+      let i = 0;
+      while (i < dates.length) {
+        const start = dates[i];
+        while (i+1 < dates.length && Date.parse(dates[i+1]) - Date.parse(dates[i]) === 86400000) i++;
+        const records = await fetchCampaignRecordsRange(start,dates[i++]);
+        for (const record of records) snapshot.set(record.record_date,record.data.map(normalizeCampaignRow));
       }
-      return -1;
-    }
-
-    function groupFacebookAdsRows(rows, spendColumnLetters) {
-      const nameIndex = columnLettersToIndex("C");
-      const spendIndex = spendColumnLetters ? columnLettersToIndex(spendColumnLetters) : detectSpendColumn(rows);
-      if (spendIndex < 0) {
-        throw new Error("ไม่พบคอลัมน์ค่าแอด กรุณาใส่ตัวอักษรคอลัมน์ค่าแอด เช่น D, E, F");
-      }
-
-      const groups = new Map();
-      rows.forEach((row) => {
-        const supName = extractSupFromCampaignName(row[nameIndex]);
-        const adCost = parseMoneyCell(row[spendIndex]);
-        if (!supName || adCost === 0) return;
-        if (!groups.has(supName)) {
-          groups.set(supName, { supName, adCost: 0, rows: 0 });
-        }
-        const group = groups.get(supName);
-        group.adCost += adCost;
-        group.rows += 1;
-      });
-
-      return [...groups.values()].sort((a, b) => b.adCost - a.adCost);
-    }
-
-    function groupFacebookAdsRowsByDate(rows, spendColumnLetters) {
-      const dateIndex = columnLettersToIndex("A");
-      const nameIndex = columnLettersToIndex("C");
-      const spendIndex = spendColumnLetters ? columnLettersToIndex(spendColumnLetters) : detectSpendColumn(rows);
-      if (spendIndex < 0) {
-        throw new Error("ไม่พบคอลัมน์ค่าแอด กรุณาใส่ตัวอักษรคอลัมน์ค่าแอด เช่น D, E, F");
-      }
-
-      const groupsByDate = new Map();
-      let fallbackDateRows = 0;
-
-      rows.forEach((row) => {
-        const supName = extractSupFromCampaignName(row[nameIndex]);
-        const adCost = parseMoneyCell(row[spendIndex]);
-        if (!supName || adCost === 0) return;
-
-        const parsedDate = parseOrderDateCell(row[dateIndex]);
-        if (!parsedDate) {
-          fallbackDateRows += 1;
-          return;
-        }
-        const recordDate = parsedDate;
-
-        if (!groupsByDate.has(recordDate)) groupsByDate.set(recordDate, new Map());
-        const groups = groupsByDate.get(recordDate);
-        if (!groups.has(supName)) {
-          groups.set(supName, { supName, adCost: 0, rows: 0 });
-        }
-        const group = groups.get(supName);
-        group.adCost += adCost;
-        group.rows += 1;
-      });
-
-      return {
-        fallbackDateRows,
-        groupsByDate: new Map(
-          [...groupsByDate.entries()]
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([date, groups]) => [date, [...groups.values()].sort((a, b) => b.adCost - a.adCost)])
-        )
-      };
+      return snapshot;
     }
 
     async function importFacebookAdsFile(file, statusEl) {
-      statusEl.textContent = "กำลังอ่านไฟล์ค่าแอด...";
+      const owner = activeCampaignImportOwner;
+      const account = document.getElementById("facebookAdAccount");
+      const spend = document.getElementById("facebookSpendColumn");
+      const check = () => {
+        assertCampaignOwner(owner);
+        if (pendingCampaignFile("Facebook") !== file) throw Error("เปลี่ยนไฟล์แล้ว กรุณาตรวจสอบไฟล์ใหม่");
+      };
+      account.disabled = spend.disabled = true;
       try {
-        const rows = await readUploadRows(file);
-        if (!rows.length) throw new Error("ไม่พบข้อมูลในไฟล์ค่าแอด");
-        const spendColumn = document.getElementById("facebookSpendColumn").value.trim();
-        const { groupsByDate, fallbackDateRows } = groupFacebookAdsRowsByDate(rows, spendColumn);
-        if (!groupsByDate.size) throw new Error("ไม่พบวันที่จากคอลัมน์ A, SUP จากคอลัมน์ C หรือไม่พบยอดค่าแอด");
-
-        const result = await saveFacebookAdsGroupsByDate(groupsByDate);
-        statusEl.textContent = `บันทึกค่าแอด Facebook บนคลาวด์แล้ว ${result.dates.length} วัน (${dateRangeLabel(result.dates)}) / ${result.totalSupGroups} กลุ่ม SUP: รวมค่าแอด ${money(result.totalAds)} ตอนนี้แสดงวันแรก ${result.dates[0]}${fallbackDateRows ? ` (ข้าม ${fallbackDateRows} แถว เพราะวันที่ A ไม่ถูกต้อง)` : ""}`;
+        statusEl.textContent = "กำลังตรวจคอลัมน์และเทียบยอดเดิม…";
+        const parsed = AffMetaImport.parse(await readUploadRows(file), {
+          account: account.value, spendColumn: spend.value, parseDate: parseOrderDateCell,
+          parseMoney: parseMoneyCell, extractSup: extractSupFromCampaignName
+        });
+        const result = await AffMetaReview.run({
+          parsed, file, readDays:readMetaImportDays, saveDay:saveRowsForImportDate,
+          guard:check, fingerprint:campaignDataFingerprint,
+          review: report => AffMetaReview.show(document.getElementById("metaReview"), report)
+        });
+        check();
+        if (result.cancelled) {
+          statusEl.textContent = "ยกเลิกแล้ว · ยังไม่ได้บันทึก กดตรวจสอบไฟล์เดิมได้อีกครั้ง";
+          return result;
+        }
+        showImportedDateView(result.dates);
+        await loadCurrentView();
+        assertCampaignOwner(owner);
+        account.value = "";
+        spend.value = "";
+        statusEl.textContent = (result.changedDates.length ? "บันทึกค่าแอดแล้ว " + result.changedDates.length + " วัน" : "ยอดตรงกับข้อมูลเดิม ไม่บวกซ้ำ") +
+          " · " + dateRangeLabel(result.dates) + " · ยอดในไฟล์ " + money(result.totalAds) +
+          (result.skipped ? " · ข้าม " + result.skipped + " แถว" : "");
         return result;
-      } catch (error) {
-        statusEl.textContent = error.message || "อ่านไฟล์ค่าแอดไม่สำเร็จ";
-        statusEl.className = "import-status bad";
-        throw error;
+      } finally {
+        account.disabled = spend.disabled = false;
       }
     }
 
@@ -7557,7 +7534,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return replaceAffiliatePlatformRows(rows, "Lazada", groups, { ...source, legacyGroups });
     }
 
-    async function reviewAffiliateImport({ platform, file, id, mode, additions, replacements, legacy }, rememberMode) {
+    async function reviewAffiliateImport({ platform, file, id, mode, additions, replacements, legacy, statuses }, rememberMode) {
       const dates = [...replacements.keys()].sort();
       const reviewed = new Map();
       let added = 0, skipped = 0, restored = 0, increase = 0;
@@ -7599,6 +7576,11 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       document.getElementById("affiliateFileName").textContent = file.name;
       document.getElementById("affiliateDates").textContent =
         `${dateRangeLabel(dates)} · ${dates.length} วัน · ยอดในไฟล์ ${money(total)}`;
+      const breakdown = document.getElementById("affiliateStatuses");
+      breakdown.hidden = !statuses;
+      breakdown.textContent = statuses ? "ทั้งไฟล์ · ยืนยันค่าคอม " + money(statuses.approved) +
+        " · รอตรวจ " + money(statuses.pending) + " · ออเดอร์สำเร็จแต่ยังไม่ยืนยันค่าคอม " + money(statuses.completed) +
+        " · ยกเลิก " + money(statuses.cancelled) + " (" + statuses.counts.cancelled + " แถว) · ไม่ทราบ " + money(statuses.unknown) : "";
       const notes = [];
       if (skipped) notes.push(added ? `พบรายการซ้ำ ${skipped} รายการ จะข้ามเมื่อบวกยอด` : "เคยนำเข้าไฟล์นี้แล้ว ระบบจะไม่บวกยอดซ้ำ");
       if (restored) notes.push(`เติมยอดที่ลบไว้ได้ ${restored} รายการ`);
@@ -7656,7 +7638,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           totalSupGroups += 1;
         });
         const result = AffAffiliateImports.merge(rows, platform, groups, {
-          ...source, legacyGroups: legacyGroupsByDate.get(date) || []
+          ...source, commissionBySup:source.statuses?.get(date), legacyGroups: legacyGroupsByDate.get(date) || []
         });
         for (const row of result.rows) row.platform = platformFromRow(row);
         skippedGroups += result.skippedGroups;
@@ -7681,6 +7663,10 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         if (!rows.length) throw new Error("ไม่พบข้อมูลในไฟล์");
         const id = await AffAffiliateImports.fingerprint(rows);
         const isShopee = platform === "Shopee";
+        const classification = AffCommissionStatus.inspect(rows, {
+          platform, parseDate:parseOrderDateCell, parseMoney:parseMoneyCell,
+          supColumn:isShopee ? 42 : columnLettersToIndex(lazadaSupColumn(rows))
+        });
         const groupReport = includeZero => isShopee
           ? groupRowsByDateAndSup(rows, "D", "AQ", "AE", "Live สด", includeZero)
           : groupLazadaRows(rows, includeZero);
@@ -7693,7 +7679,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         let source = { id, mode: importMode };
         if (review) {
           statusEl.textContent = "กำลังตรวจยอดที่เคยนำเข้า…";
-          const decision = await review({ platform, file, id, mode: importMode, legacy,
+          const decision = await review({ platform, file, id, mode: importMode, legacy, statuses:classification?.total,
             additions: additions.groupsByDate, replacements: replacements.groupsByDate });
           if (!decision) {
             statusEl.textContent = "ยกเลิกการอัปโหลดแล้ว ยอดเดิมไม่เปลี่ยนแปลง";
@@ -7701,6 +7687,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           }
           source = { id, mode: decision.mode, reviewed: decision.reviewed };
         }
+        if (classification) source.statuses = classification.byDate;
         const replace = source.mode === "replace";
         const { groupsByDate, fallbackDateRows } = replace ? replacements : additions;
         if (!groupsByDate.size) throw Error("ไม่มียอดให้บวกเพิ่ม");
@@ -7876,6 +7863,8 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         shopeeIncome: numberValue(tr.querySelector('[name="shopeeIncome"]')),
         lazadaIncome: numberValue(tr.querySelector('[name="lazadaIncome"]')),
         adCost: numberValue(tr.querySelector('[name="adCost"]')),
+        ...(tr._metaAds?.length
+          ? { _metaAds: tr._metaAds.map(part => ({ ...part })) } : {}),
         ...(tr._affiliateImports?.length
           ? { _affiliateImports: tr._affiliateImports.map(entry => ({ ...entry })) } : {})
       }));
@@ -8005,7 +7994,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         rangeEndInput.value = endDate;
         if (chartRowsByDate.length) {
           const checkedAt = Date.now();
-          loadedCampaignView = { ownerId, startDate, endDate, records, checkedAt, historyCheckedAt: checkedAt,
+          loadedCampaignView = { ownerId, startDate, endDate, records, checkedAt, confirmedAt: ownerId && !readError ? checkedAt : null, historyCheckedAt: checkedAt,
             syncVersion: ownerId ? campaignSync.version(ownerId) : null };
           saveCurrentView(startDate, endDate);
         }
@@ -8335,6 +8324,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         renderCurrentChart();
       }
       if (options.persist && !isLoadingRows && !isRangeView) {
+        dashboardTools.invalidate();
         saveRows(selectedDate, rows, options.deferCloud);
       }
       restoreActiveField(activeField);
@@ -8360,6 +8350,9 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       const originalSupParts = AffDashboardVisuals.splitSupName(row.name);
       const tr = document.createElement("tr");
       tr._originalOrder = addRow.nextOrder = (addRow.nextOrder || 0) + 1;
+      if (Array.isArray(row._metaAds) && row._metaAds.length) {
+        tr._metaAds = row._metaAds.map(part => ({ ...part }));
+      }
       if (Array.isArray(row._affiliateImports) && row._affiliateImports.length) {
         tr._affiliateImports = row._affiliateImports.map(entry => ({ ...entry }));
       }
@@ -8401,10 +8394,15 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         <td data-label="จัดการ"><button class="btn danger" type="button" data-delete>ลบ</button></td>
       `;
 
+      if (tr._metaAds) {
+        // An amount edited by hand can no longer be assigned to the imported accounts.
+        tr.querySelector('[name="adCost"]').addEventListener("input", () => { delete tr._metaAds; }, {capture:true,once:true});
+      }
       tr.querySelectorAll("input:not([data-aff-select]):not([data-sup-id])").forEach((input) => input.addEventListener("input", () => updateAll({ persist: true, deferCloud: true })));
       tr.querySelector("[data-sup-id]").addEventListener("input", (event) => {
         const rawName = tr.querySelector('[name="name"]');
         rawName.value = AffDashboardVisuals.updateSupName(rawName.value, event.target.value, originalSupParts.productName);
+        if (tr._metaAds) for (const part of tr._metaAds) part.sup = event.target.value.trim();
         updateAll({ persist: true, deferCloud: true });
       });
       tr.querySelector("[data-aff-select]").addEventListener("change", () => updateAll());
@@ -8555,6 +8553,25 @@ function exportExcel() {
 
     document.querySelectorAll("[data-view-mode]").forEach((button) => {
       button.addEventListener("click", () => setViewMode(button.dataset.viewMode));
+    });
+
+    const dashboardTools = AffDashboardTools.bind({
+      document, splitSupName:AffDashboardVisuals.splitSupName,
+      context: () => ({
+        view:loadedCampaignView, owner: currentUser?.id || null,
+        visible: !dashboardPageEl.hidden, ready: !isLoadingRows && !campaignUploadActive && !campaignViewReadFailed,
+        end:rangeEndInput.value, days:currentChartRowsByDate, pending:campaignSync.list(currentUser?.id).length
+      }),
+      readRange:async (start,end,owner) => {
+        if (owner) {
+          assertCampaignOwner(owner);
+          const records = await fetchCampaignRecordsRange(start,end);
+          assertCampaignOwner(owner);
+          return records.map(record => ({date:record.record_date,rows:record.data}));
+        }
+        const guest = readDailyStore();
+        return eachDateInRange(start,end).map(date => ({date,rows:guest[date] || []}));
+      }
     });
 
     const supHistory = AffSupHistory.bind({
@@ -8813,10 +8830,8 @@ function exportExcel() {
         statusEl.textContent = "กรุณาเลือกไฟล์ Facebook Ads ก่อน";
         return;
       }
-      askConfirm("ยืนยันอัปโหลด Facebook Ads", `ต้องการนำเข้าไฟล์ ${pendingFacebookAdsFile.name} หรือไม่`, async () => {
-        const file = pendingFacebookAdsFile;
-        await runRememberedCampaignImport("Facebook", file, statusEl, () => importFacebookAdsFile(file, statusEl));
-      });
+      const file = pendingFacebookAdsFile;
+      runRememberedCampaignImport("Facebook", file, statusEl, () => importFacebookAdsFile(file, statusEl));
     });
 
     document.getElementById("confirmLiveAds").addEventListener("click", () => {

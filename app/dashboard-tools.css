@@ -1,0 +1,40 @@
+#dashboardPage .panel-heading {flex-wrap:wrap}
+.aff-tools-buttons,.aff-breakdown-fields {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#dashboardPage .aff-tools-buttons .btn {min-height:40px;padding:9px 16px;font-size:14px;display:inline-flex;align-items:center;gap:8px;justify-content:center}
+#dashboardPage #showInsights {background:#7040c2;color:#fff;border:1px solid #6438ad;box-shadow:0 4px 12px #613cb427}
+#dashboardPage #showInsights:hover {background:#57299d}
+#dashboardPage #showInsights:disabled {opacity:.6}
+#insightsArea[hidden],#insightsNotice[hidden],#metaReview [hidden] {display:none}
+#insightsArea {scroll-margin-top:16px;margin:18px 0;min-width:0}
+#insightsNotice,.aff-breakdown,#metaReview .aff-file-stat {border-radius:15px;border:1px solid var(--line);background:var(--panel);padding:14px 16px;color:var(--ink);font-size:14px}
+#insightsNotice,.aff-breakdown {margin:12px 0}
+.aff-breakdown summary,#metaReview summary {font-size:14px;font-weight:700;cursor:pointer}
+.aff-breakdown-fields {margin:14px 0;font-size:14px}
+.aff-breakdown-fields select {width:auto;min-height:38px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;font:inherit;padding:6px 11px}
+.aff-breakdown p {margin:12px 0 0;line-height:1.6;font-size:13px;color:var(--muted)}
+#metaReview {width:min(680px,calc(100vw - 24px));max-height:90vh;overflow:auto}
+#metaReview form {min-width:0;grid-template-columns:minmax(0,1fr)}
+#metaReview .aff-file-stat {background:rgba(61,134,255,.07)}
+#metaReview .aff-file-stat strong {float:right;font-size:17px}
+#metaReview [data-meta-merge],#metaReview [data-meta-replace] {font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink)}
+#metaReview [data-meta-warnings] {white-space:pre-line;border-left:3px solid #e89821;background:rgba(245,169,44,.1);padding:9px 12px;line-height:1.6}
+#metaReview .confirm-actions {position:sticky;bottom:0;background:var(--panel);padding-block:10px;display:flex;gap:12px;flex-wrap:wrap;z-index:2}
+#metaReview .confirm-actions .btn {white-space:normal}
+:is(#metaReview,#adBreakdown) .aff-preview-table {max-height:330px;overflow:auto;margin-top:10px;border:1px solid var(--line);border-radius:12px}
+:is(#metaReview,#dashboardPage #adBreakdown) .aff-preview-table table {width:100%;min-width:0;border-collapse:separate;border-spacing:0}
+:is(#metaReview,#dashboardPage #adBreakdown) .aff-preview-table :is(th,td) {text-align:right;min-width:0;width:auto;font-size:13px;white-space:nowrap;padding:9px 11px;font-variant-numeric:tabular-nums}
+:is(#metaReview,#dashboardPage #adBreakdown) .aff-preview-table :is(th,td):first-child,
+#metaReview .aff-preview-table :is(th,td):is(:nth-child(2),:nth-child(3)) {text-align:left;max-width:260px;white-space:normal;overflow-wrap:anywhere}
+#dashboardPage #adBreakdown .aff-positive {color:#087453;font-weight:700}
+#dashboardPage #adBreakdown .aff-negative {color:#c5273d;font-weight:700}
+body.dark #dashboardPage #adBreakdown .aff-positive {color:#70ebbc}
+body.dark #dashboardPage #adBreakdown .aff-negative {color:#ff879d}
+#healthContent p {display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+#healthContent strong {color:var(--ink);text-align:right}
+#healthContent p:last-child {font-size:12px;border:0}
+@media(max-width:640px){
+ .aff-tools-buttons {width:100%}
+ #dashboardPage .aff-tools-buttons .btn {flex:1 1 auto;font-size:13px;padding:8px 10px}
+ #metaReview form {padding:13px}
+ #metaReview .confirm-actions {gap:6px}
+}
