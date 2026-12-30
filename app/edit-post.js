@@ -48,6 +48,8 @@
   const state = { name: '', records: [], selectedId: '' };
   let activeUserId = '', cloudTimer = 0, cloudChain = Promise.resolve(), pendingExtensionRequest = '';
 
+  let queueOpened = false, loadRevision = 0;
+
   function cloudStatus(value) { $('epCloudStatus').textContent = value; }
   function queueKey() { return STORAGE_KEY + ':' + activeUserId; }
   function refreshControls() {
@@ -83,9 +85,16 @@
     const userId = activeUserId, client = root.__affSupabaseClient;
     if (!client) return cloudStatus('ยังเชื่อมพื้นที่เก็บข้อมูลไม่ได้');
     cloudStatus('กำลังโหลดคิวจากบัญชี…');
-    const { data, error } = await client.from('edit_post_queues').select('file_name,records,selected_id,updated_at').eq('user_id', userId).maybeSingle();
-    if (activeUserId !== userId) return;
-    if (error) return cloudStatus('โหลดคิวไม่สำเร็จ: ' + error.message);
+    const revision = ++loadRevision;
+    let data, error;
+    try {
+      ({ data, error } = await client.from('edit_post_queues').select('file_name,records,selected_id,updated_at').eq('user_id', userId).maybeSingle());
+    } catch (reason) { error = reason; }
+    if (activeUserId !== userId || revision !== loadRevision) return;
+    if (error) {
+      if (!state.records.length) queueOpened = false; // Retry on the next visit if offline.
+      return cloudStatus('โหลดคิวไม่สำเร็จ: ' + (error.message || error));
+    }
     if (!Array.isArray(data?.records) || !data.records.length) return cloudStatus('ยังไม่มีคิวในบัญชีนี้ · เปิดไฟล์ Excel เพื่อเริ่ม');
     if (!force && state.records.length) return cloudStatus('มีคิวในเครื่องนี้แล้ว · กด “โหลดจากบัญชี” หากต้องการเปลี่ยนคิว');
     clearTimeout(cloudTimer);
@@ -98,15 +107,26 @@
     renderList(); renderDetail(); refreshControls();
     cloudStatus('โหลดคิวจากบัญชีแล้ว · ' + state.records.length + ' รายการ');
   }
-  async function activateUser(id) {
+  function openQueue() {
+    if ($('editPostPage').hidden) return;
+    if (!activeUserId || queueOpened) { renderList(); renderDetail(); return; }
+    queueOpened = true;
+    restore();
+    if (state.records.length) return cloudStatus('มีคิวในเครื่องนี้แล้ว · กด “โหลดจากบัญชี” หากต้องการเปลี่ยนคิว');
+    return loadCloud();
+  }
+  function activateUser(id) {
     if (activeUserId === id) return;
     clearTimeout(cloudTimer);
-    activeUserId = id || '';
+    loadRevision++;
+    queueOpened = false;
+    activeUserId = id;
     state.name = ''; state.records = []; state.selectedId = '';
+    message(''); $('epSearch').value = '';
     renderList(); renderDetail(); refreshControls();
-    if (!activeUserId) { cloudStatus('เข้าสู่ระบบ AFF ก่อนเปิดคิวแก้ลิงก์'); return; }
-    restore();
-    await loadCloud();
+    if (!activeUserId) return cloudStatus('เข้าสู่ระบบ AFF ก่อนเปิดคิวแก้ลิงก์');
+    // Resolve the initial session outside the auth lock, including direct #editpost visits.
+    if (!$('editPostPage').hidden) setTimeout(openQueue, 0);
   }
   function recoverLegacy() {
     if (!activeUserId) return;
@@ -377,7 +397,7 @@
     event.target.value = '';
     importFile(file);
   });
-  document.addEventListener('aff:edit-post:open', () => { renderList(); renderDetail(); });
+  document.addEventListener('aff:edit-post:open', openQueue);
   $('epSearch').addEventListener('input', renderList);
   $('epExport').addEventListener('click', exportSummary);
   $('epBackup').addEventListener('click', exportBackup);
@@ -401,11 +421,7 @@
   $('epRecover').addEventListener('click', recoverLegacy);
   refreshControls();
   window.postMessage({ source: 'aff-edit-post', type: 'PING_EXTENSION' }, location.origin);
-  root.__affSupabaseClient?.auth.onAuthStateChange((_event, session) => setTimeout(() => activateUser(session?.user?.id || ''), 0));
-  root.__affSupabaseClient?.auth.getUser().then(({ data, error }) => {
-    if (error) return cloudStatus('ตรวจบัญชีไม่สำเร็จ: ' + error.message);
-    activateUser(data.user?.id || '');
-  });
+  root.__affSupabaseClient?.auth.onAuthStateChange((_event, session) => activateUser(session?.user?.id || ''));
   document.querySelectorAll('[data-page-target]').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.pageTarget === 'editpost') {
       history.replaceState(null, '', location.pathname + location.search + '#editpost');

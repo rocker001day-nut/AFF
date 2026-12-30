@@ -28,9 +28,9 @@ function loadHarness(overrides={}) {
     selectedDate:'2026-10-27',isRangeView:false,isLoadingRows:false,campaignViewReadFailed:false,
     tableSort:{key:'',direction:'desc'},
     dateInput:{value:'2026-10-28'},rangeEndInput:{value:'2026-10-28'},saveStatusEl:{textContent:''},
-    campaignSync:{pending:()=>null},campaignViewStore:{get:async()=>null},readDailyStore:()=>({}),
+    campaignSync:{pending:()=>null,version:()=>0},campaignViewStore:{get:async()=>null},readDailyStore:()=>({}),
     fetchCampaignRows:async()=>[{name:'SUP',shopeeIncome:53068.79,lazadaIncome:20467.59,adCost:89788.63}],
-    fetchCampaignRecordsRange:async()=>[],rowsEl,
+    fetchCampaignRecordsRange:async start=>[{record_date:start,data:await ctx.fetchCampaignRows(start)}],rowsEl,
     updateEditState:()=>{state.locks.push(ctx.isLoadingRows||ctx.campaignViewReadFailed);},
     saveCurrentView:(start,end)=>state.saved.push([start,end]),
     addRow:row=>state.rendered.push({...row}),updateAll(){},
@@ -88,7 +88,7 @@ test('a read error without a cache keeps the known prior view instead of display
 
 test('an offline pending edit wins over an older confirmed cache',async()=>{
   const h=loadHarness({fetchCampaignRows:async()=>{throw Error('offline');},
-    campaignSync:{pending:()=>({rows:[{name:'SUP',shopeeIncome:99}]})},
+    campaignSync:{version:()=>0,pending:()=>({rows:[{name:'SUP',shopeeIncome:99}]})},
     campaignViewStore:{get:async()=>{throw Error('pending data should be used first');}}});
   await h.ctx.loadRowsForDate('2026-10-28');
   assert.equal(h.state.rendered[0].shopeeIncome,99);
@@ -137,7 +137,18 @@ test('an empty cloud day is a confirmed empty day, while a read failure is not',
 
 function viewHarness(records=[],overrides={}) {
   const values=new Map();const filters=[];
-  const query={select(){return this;},eq(...args){filters.push(['eq',...args]);return this;},gte(...args){filters.push(['gte',...args]);return this;},lte(...args){filters.push(['lte',...args]);return this;},order(){return this;},limit(){return Promise.resolve({data:records,error:null});}};
+  const query={
+    select(fields){filters.push(['select',fields]);return this;},
+    eq(...args){filters.push(['eq',...args]);return this;},
+    gte(...args){filters.push(['gte',...args]);return this;},
+    lte(...args){filters.push(['lte',...args]);return this;},
+    not(...args){filters.push(['not',...args]);return this;},
+    order(){return this;},
+    limit(n){
+      filters.push(['limit',n]);
+      return Promise.resolve({data:records.filter(r=>r.data?.[0]).slice(0,n).map(({record_date})=>({record_date})),error:null});
+    }
+  };
   const ctx=context(['readSavedView','saveCurrentView','restoreCampaignView'],{
     currentUser:{id:'a'},viewStorageKey:'view',campaignViewChoiceRevision:0,
     localStorage:{getItem:key=>values.get(key)||null},safeSetLocalStorage:(key,value)=>{values.set(key,value);return true;},
@@ -154,6 +165,9 @@ test('a clean second device opens the latest nonempty real campaign date',async(
   assert.equal(h.ctx.rangeEndInput.value,'2026-10-28');
   assert.ok(h.filters.some(filter=>filter[0]==='eq'&&filter[1]==='user_id'&&filter[2]==='a'));
   assert.ok(h.filters.some(filter=>filter[0]==='gte'&&filter[2]==='2000-01-01'));
+  assert.deepEqual(h.filters.filter(([op])=>['select','not','limit'].includes(op)),[
+    ['select','record_date'],['not','data->0','is',null],['limit',1]
+  ]);
 });
 
 test('saved date ranges are restored per account and do not leak to another account',async()=>{

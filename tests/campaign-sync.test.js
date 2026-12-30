@@ -84,8 +84,8 @@ test('current pending data wins over a stale server read', async () => {
 });
 test('range loads overlay pending edits and pending deletions', async () => {
   const h=setup(async()=>{});h.queue.enqueue('a','2026-10-28',[{v:2}]);h.queue.enqueue('a','2026-10-29',[]);
-  const query={select(){return this;},eq(){return this;},gte(){return this;},lte(){return this;},order(){return this;},then(resolve){return Promise.resolve({data:[{record_date:'2026-10-28',data:[{v:1}]},{record_date:'2026-10-29',data:[{v:3}]}]}).then(resolve);}};
-  const ctx=context(['fetchCampaignRecordsRange'],{currentUser:{id:'a'},campaignSync:h.queue,supabaseClient:{from:()=>query},assertCampaignOwner(){}});
+  const query={select(){return this;},eq(){return this;},gte(){return this;},lte(){return this;},order(){return this;},range(){return this;},then(resolve){return Promise.resolve({data:[{record_date:'2026-10-28',data:[{v:1}]},{record_date:'2026-10-29',data:[{v:3}]}]}).then(resolve);}};
+  const ctx=context(['fetchCampaignRecordsRange'],{AffCampaignRead:require('../app/campaign-read'),campaignViewStore:{get:async()=>null},currentUser:{id:'a'},campaignSync:h.queue,supabaseClient:{from:()=>query},assertCampaignOwner(){}});
   const result=await ctx.fetchCampaignRecordsRange('2026-10-28','2026-10-29');
   assert.equal(result[0].data[0].v,2);assert.equal(result[1].data.length,0);
 });
@@ -225,4 +225,83 @@ test('retrying Shopee report replaces matching SUP income and keeps Lazada and a
   rows=ctx.replaceAffiliatePlatformRows(rows,'Shopee',groups);
   rows=ctx.replaceAffiliatePlatformRows(rows,'Shopee',groups);
   assert.equal(rows.length,1);assert.equal(rows[0].shopeeIncome,60);assert.equal(rows[0].lazadaIncome,20);assert.equal(rows[0].adCost,45);
+});
+
+function manualEditor(write) {
+  const timers = new Set(), h = setup(write);
+  const ctx = context(['saveRows','flushCampaignOutbox','showCampaignSyncStatus'], {
+    currentUser:{id:'a'}, campaignSync:h.queue, campaignEditTimer:null, campaignEditRevision:0,
+    saveStatusEl:{}, selectedDate:'2026-12-29', normalizeCampaignRow:x=>x, setCampaignSyncStatus(){},
+    isLoadingRows:false, isRangeView:false, campaignViewReadFailed:false, campaignUploadActive:false,
+    clearTimeout: timer=>timers.delete(timer), setTimeout(fn,ms) { assert.equal(ms,750); timers.add(fn); return fn; }
+  });
+  return { ...h,ctx,timers,edit:adCost=>ctx.saveRows(ctx.selectedDate,[{adCost}],true),
+    async tick() { for (const timer of [...timers]) { timers.delete(timer); await timer(); } } };
+}
+
+test('typing snapshots each edit immediately, but only flushes the last value after a pause', async () => {
+  const sent = [], h = manualEditor(async (date, rows)=>sent.push(rows[0].adCost));
+  const reloaded = setup(async()=>{},h.storage);
+  for (const value of [1,12,123,1234,12345]) {
+    const edit = h.edit(value);
+    assert.equal(reloaded.queue.pending('a',h.ctx.selectedDate).rows[0].adCost,value);
+    await edit;
+  }
+  assert.equal(h.timers.size,1);
+  assert.deepEqual(sent,[]);
+  await h.tick();
+  assert.deepEqual(sent,[12345]);
+  assert.equal(h.queue.list('a').length,0);
+  assert.match(h.ctx.saveStatusEl.textContent,/บันทึก Supabase/);
+});
+
+test('deleting a day immediately supersedes a delayed manual edit', async () => {
+  const sent = [], h = manualEditor(async (date,rows)=>sent.push(rows.length));
+  await h.edit(1);
+  await h.ctx.saveRows(h.ctx.selectedDate,[]);
+  assert.deepEqual(sent,[0]);
+  await h.tick();
+  assert.deepEqual(sent,[0]);
+});
+
+test('a deferred send does not touch another account or hide a later quota error', async () => {
+  const h = manualEditor(async()=>assert.fail('must not send this snapshot'));
+  await h.edit(1);
+  h.ctx.currentUser = {id:'b'};
+  await h.tick();
+  assert.equal(h.queue.pending('a',h.ctx.selectedDate).rows[0].adCost,1);
+  assert.equal(h.queue.list('b').length,0);
+  h.ctx.currentUser = {id:'a'};
+  await h.edit(12);
+  h.storage.setItem = () => {throw Error('quota');};
+  await h.edit(123);
+  await h.tick();
+  assert.match(h.ctx.saveStatusEl.textContent,/quota/);
+  assert.equal(h.queue.pending('a',h.ctx.selectedDate).rows[0].adCost,12);
+});
+
+test('manual sync and date changes preserve queued data and Copy status', async () => {
+  const sent = [], h = manualEditor(async (date,rows)=>sent.push([date,rows[0].adCost]));
+  await h.edit(20);
+  assert.equal(await h.ctx.flushCampaignOutbox(),true);
+  assert.deepEqual(sent,[['2026-12-29',20]]);
+  await h.edit(45);
+  h.ctx.selectedDate = '2026-12-30';
+  h.ctx.saveStatusEl.textContent = 'Copied SUP ID: ABC';
+  await h.tick();
+  assert.deepEqual(sent,[['2026-12-29',20],['2026-12-29',45]]);
+  assert.equal(h.ctx.saveStatusEl.textContent,'Copied SUP ID: ABC');
+});
+
+test('a matching fresh cloud read skips rewriting, changed rows still require verified readback', async () => {
+  let reads=0, writes=0, backups=0, cached=0;
+  const ctx = context(['upsertCampaignRows','assertCampaignOwner','campaignDataFingerprint'],{
+    currentUser:{id:'a'}, findCampaignRecord:async()=>{reads++;return {id:1,data:[{name:'SUP',adCost:35}]};},
+    storeCampaignBackup(){backups++;}, cacheVerifiedCampaignRows:async()=>{cached++;},
+    supabaseClient:{from(){return this;},update(){writes++;return this;},eq(){return this;}}
+  });
+  await ctx.upsertCampaignRows('2026-12-29',[{adCost:35,name:'SUP'}]);
+  assert.deepEqual([reads,writes,backups,cached],[1,0,0,1]);
+  await assert.rejects(ctx.upsertCampaignRows('2026-12-29',[{name:'SUP',adCost:45}]),/ยังยืนยันยอด/);
+  assert.deepEqual([reads,writes,backups,cached],[3,1,1,1]);
 });

@@ -179,7 +179,7 @@ test('opening an app page renders that page and refreshes an already-loaded dash
   const ctx = context(['setActivePage'], {
     dashboardPageEl: pages.dashboardPage, autoSyncPageEl: pages.autoSyncPage,
     aiOfficePageEl: pages.aiOfficePage, dormPageEl: pages.dormPage,
-    loadedCampaignView: null, activePageStorageKey: 'page', safeSetLocalStorage() {},
+    syncAppModulesWithSupabase() {}, loadedCampaignView: null, activePageStorageKey: 'page', safeSetLocalStorage() {},
     document: { getElementById: id => pages[id], querySelectorAll: () => [], dispatchEvent() {} },
     renderOfficeTasks() { assert.equal(pages.aiOfficePage.hidden, false); calls.office++; },
     renderDormPage() { assert.equal(pages.dormPage.hidden, false); calls.dorm++; },
@@ -229,4 +229,27 @@ test('navigating away during sync does not start a hidden dashboard reload', asy
   await refreshing;
   assert.equal(h.calls.load, 0);
   assert.equal(h.ctx.campaignRefreshActive, false);
+});
+
+test('opening the dashboard skips Office and Dorm reads and each module loads once on demand',async()=>{
+  const calls=[];
+  const h=context(['syncAppModulesWithSupabase','appModuleValue'],{
+    currentUser:{id:'user'},appModuleLoads:new Map(),console,
+    aiOfficePageEl:{hidden:true},dormPageEl:{hidden:true},
+    officeCloudRecordDate:'1900-01-01',dormCloudRecordDate:'1900-01-02',
+    findCampaignRecord:async (date,owner)=>{calls.push([date,owner]);return null;},
+    readOfficeTasks:()=>[],localStorage:{getItem:()=>null},dormStorageKey:'dorm',
+    renderOfficeTasks(){},renderDormPage(){},officeStatusEl:{},dormStatusEl:{}
+  });
+  await h.syncAppModulesWithSupabase();
+  assert.deepEqual(calls,[]);
+  h.aiOfficePageEl.hidden=false;
+  await Promise.all([h.syncAppModulesWithSupabase(),h.syncAppModulesWithSupabase()]);
+  assert.equal(h.aiOfficePageEl.inert,false);
+  h.aiOfficePageEl.hidden=true;
+  h.dormPageEl.hidden=false;
+  await h.syncAppModulesWithSupabase();
+  await h.syncAppModulesWithSupabase();
+  assert.equal(h.dormPageEl.inert,false);
+  assert.deepEqual(calls,[['1900-01-01','user'],['1900-01-02','user']]);
 });

@@ -19,7 +19,7 @@
       if (record.owner !== owner || record.date !== date || !Array.isArray(record.rows)) {
         throw Error("ข้อมูลยอดสำรองไม่ตรงกับบัญชีหรือวันที่");
       }
-      return { rows: copyRows(record.rows), cachedAt: record.cachedAt };
+      return { rows: copyRows(record.rows), cachedAt: record.cachedAt, revision: record.revision };
     }
     function database() {
       if (!databasePromise) {
@@ -62,10 +62,10 @@
         catch (error) { try { tx.abort(); } catch (_) {} reject(error); }
       });
     }
-    async function put(owner, date, rows) {
+    async function put(owner, date, rows, revision) {
       const id = identity(owner, date);
       // Copy before awaiting the database so subsequent edits cannot change this snapshot.
-      const record = { id, owner, date, rows: copyRows(rows), cachedAt: Date.now() };
+      const record = { id, owner, date, rows: copyRows(rows), cachedAt: Date.now(), revision };
       if (!indexedDB) {
         // This fallback lasts only for this page instance; it never claims disk durability.
         memory.set(id, record);

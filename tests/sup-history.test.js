@@ -104,7 +104,7 @@ test('failed reads never become break-even or erase the visible day and can be r
 test('read-only history uses the latest cloud record, then pending edits and deletions, with no disk writes', async () => {
   const query = {
     select() { return this; }, eq(key, owner) { assert.deepEqual([key, owner], ['user_id', 'a']); return this; },
-    gte() { return this; }, lte() { return this; }, order() { return this; },
+    gte() { return this; }, lte() { return this; }, order() { return this; }, range() { return this; },
     then(resolve) { resolve({ data: [
       record('2026-12-27', row('X', 80, 45)), record('2026-12-27', row('X', 500, 45)),
       record('2026-12-28', row('X', 200, 45)), record('2026-12-29', row('X', 100, 45))
@@ -112,12 +112,13 @@ test('read-only history uses the latest cloud record, then pending edits and del
   };
   const ctx = vm.createContext({
     currentUser: { id: 'a' }, supabaseClient: { from: () => query },
+    AffCampaignRead: require('../app/campaign-read'), campaignViewStore: { get: async () => null },
     campaignSync: { version: () => 1, list: () => [
       { date: '2026-12-28', rows: [] }, { date: '2026-12-29', rows: [row('X', 10, 45)] }
     ] },
     cacheVerifiedCampaignRows() { assert.fail('history must not persist anything'); }
   });
-  vm.runInContext(fn('assertCampaignOwner') + '\n' + fn('fetchCampaignRecordsRange'), ctx);
+  vm.runInContext(fn('assertCampaignOwner') + '\n' + fn('eachDateInRange') + '\n' + fn('fetchCampaignRecordsRange'), ctx);
   const source = history.createSource({ ...options, readRange: (start, end) => ctx.fetchCampaignRecordsRange(start, end, false) });
   assert.deepEqual((await source.load(view, 'x', 3)).map(d => d.amount), [-35, null, 35]);
 });

@@ -4089,7 +4089,8 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <script src="app/campaign-sync.js?v=20261029-3"></script>
   <script src="app/campaign-import-store.js?v=20261112-1"></script>
   <script src="app/affiliate-imports.js?v=20261228-1"></script>
-  <script src="app/campaign-view-store.js?v=20261029-3"></script>
+  <script src="app/campaign-view-store.js?v=20261230-1"></script>
+  <script src="app/campaign-read.js?v=20261230-1"></script>
   <script src="app/campaign-ranking.js?v=20261221-1"></script>
   <script src="app/sup-history.js?v=20261230-2"></script>
   <script>
@@ -4206,6 +4207,8 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     let campaignViewChoiceRevision = 0;
     let campaignViewReadFailed = false;
     let campaignSyncRetryTimer = null;
+    let campaignEditTimer = null;
+    let campaignEditRevision = 0;
     let tableSort = { key: "", direction: "desc" };
     let pendingShopeeFile = null;
     let pendingLazadaFile = null;
@@ -4237,6 +4240,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     let currentOfficeDepartment = "strategy";
     let dormState = null;
     const appModuleSaveQueues = new Map();
+    const appModuleLoads = new Map();
     let selectedDormTenantRoomId = "";
 
     let latestLoadToken = 0;
@@ -4301,6 +4305,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       document.getElementById("editPostPage").hidden = targetPage !== "editpost";
       document.getElementById("facebookPublisherPage").hidden = targetPage !== "publisher";
       if (targetPage === "dashboard" && loadedCampaignView) refreshCampaignView();
+      if (targetPage === "office" || targetPage === "dorm") syncAppModulesWithSupabase();
       if (targetPage === "office") renderOfficeTasks();
       if (targetPage === "dorm") renderDormPage();
       if (targetPage === "facebook") document.dispatchEvent(new CustomEvent("aff:facebook:open"));
@@ -6152,11 +6157,11 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       let view = readSavedView();
       if (!view && ownerId) {
         try {
-          const { data, error } = await supabaseClient.from("campaign_data").select("record_date, data")
+          const { data, error } = await supabaseClient.from("campaign_data").select("record_date")
             .eq("user_id", ownerId).gte("record_date", "2000-01-01").lte("record_date", todayDate())
-            .order("record_date", { ascending: false }).limit(30);
+            .not("data->0", "is", null).order("record_date", { ascending: false }).limit(1);
           if (error) throw error;
-          const latest = (data || []).find(record => Array.isArray(record.data) && record.data.length);
+          const latest = data?.[0];
           const pendingDate = campaignSync.list(ownerId).filter(entry => entry.rows.length).map(entry => entry.date).sort().pop();
           const date = [latest?.record_date, pendingDate].filter(Boolean).sort().pop();
           if (date) view = { startDate: date, endDate: date };
@@ -6212,6 +6217,8 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       if ((currentUser?.id || null) !== (user?.id || null)) {
         latestLoadToken += 1;
         loadedCampaignView = null;
+        appModuleLoads.clear();
+        aiOfficePageEl.inert = dormPageEl.inert = false;
         isLoadingRows = true;
         rowsEl.innerHTML = "";
         currentChartRowsByDate = [];
@@ -6249,7 +6256,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     async function findCampaignRecord(date, ownerId = currentUser?.id) {
       assertCampaignOwner(ownerId);
       const { data, error } = await supabaseClient
-        .from("campaign_data").select("id, data")
+        .from("campaign_data").select("id, data, aff_revision")
         .eq("user_id", ownerId).eq("record_date", date)
         .order("created_at", { ascending: false }).limit(1);
       if (error) throw error;
@@ -6261,6 +6268,11 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       assertCampaignOwner(ownerId);
       const existing = await findCampaignRecord(date, ownerId);
       assertCampaignOwner(ownerId);
+      // A retry after a lost acknowledgement can be verified by this fresh read.
+      if (Array.isArray(rows) && existing && campaignDataFingerprint(existing.data) === campaignDataFingerprint(rows)) {
+        await cacheVerifiedCampaignRows(ownerId, date, rows, existing.aff_revision || existing.id);
+        return;
+      }
       if (existing) {
         if (Array.isArray(existing.data) && existing.data.length) storeCampaignBackup(date, existing.data, "ก่อนบันทึกทับ Supabase");
         const { error } = await supabaseClient.from("campaign_data")
@@ -6277,7 +6289,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       if (!saved || campaignDataFingerprint(saved.data) !== campaignDataFingerprint(rows)) {
         throw Error("ยังยืนยันยอดบนคลาวด์ไม่ได้ เก็บคิวไว้ส่งซ้ำแล้ว");
       }
-      if (Array.isArray(rows)) await cacheVerifiedCampaignRows(ownerId, date, rows);
+      if (Array.isArray(rows)) await cacheVerifiedCampaignRows(ownerId, date, rows, saved.aff_revision || saved.id);
     }
 
     async function deleteCampaignRows(date, ownerId = currentUser?.id) {
@@ -6289,11 +6301,11 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         .eq("user_id", ownerId).eq("record_date", date);
       if (error) throw error;
       if (await findCampaignRecord(date, ownerId)) throw Error("ยังยืนยันการล้างข้อมูลบนคลาวด์ไม่ได้");
-      await cacheVerifiedCampaignRows(ownerId, date, []);
+      await cacheVerifiedCampaignRows(ownerId, date, [], "empty");
     }
 
-    async function cacheVerifiedCampaignRows(ownerId, date, rows) {
-      try { await campaignViewStore.put(ownerId, date, rows); }
+    async function cacheVerifiedCampaignRows(ownerId, date, rows, revision) {
+      try { await campaignViewStore.put(ownerId, date, rows, revision); }
       catch (error) { console.warn("Cloud data is saved; offline copy unavailable", error); }
     }
 
@@ -6324,41 +6336,34 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       const latest = campaignSync.pending(ownerId, date);
       if (latest) return latest.rows;
       const rows = existing && Array.isArray(existing.data) ? existing.data : [];
-      await cacheVerifiedCampaignRows(ownerId, date, rows);
+      await cacheVerifiedCampaignRows(ownerId, date, rows, existing ? existing.aff_revision || existing.id : "empty");
       assertCampaignOwner(ownerId);
       if (version !== campaignSync.version(ownerId)) return fetchCampaignRows(date);
       return campaignSync.pending(ownerId, date)?.rows || rows;
     }
 
-    async function fetchCampaignRecordsRange(startDate, endDate, cacheView = true) {
+    async function fetchCampaignRecordsRange(startDate, endDate, cacheView = true, previous = null) {
       const ownerId = currentUser?.id;
       if (!ownerId) return [];
       const version = campaignSync.version(ownerId);
-      const { data, error } = await supabaseClient
-        .from("campaign_data")
-        .select("record_date, data, created_at")
-        .eq("user_id", ownerId)
-        .gte("record_date", startDate)
-        .lte("record_date", endDate)
-        .order("record_date", { ascending: true })
-        .order("created_at", { ascending: false });
-      if (error) throw error;
+      const records = await AffCampaignRead.read({
+        client: supabaseClient, owner: ownerId, dates: eachDateInRange(startDate, endDate),
+        store: campaignViewStore, previous, assertOwner: assertCampaignOwner
+      });
       assertCampaignOwner(ownerId);
-      if (version !== campaignSync.version(ownerId)) return fetchCampaignRecordsRange(startDate, endDate, cacheView);
-      const latestByDate = new Map();
-      (data || []).forEach((record) => {
-        if (!latestByDate.has(record.record_date)) latestByDate.set(record.record_date, record);
-      });
-      if (cacheView) {
-        await Promise.all(eachDateInRange(startDate, endDate).map(date =>
-          cacheVerifiedCampaignRows(ownerId, date, Array.isArray(latestByDate.get(date)?.data) ? latestByDate.get(date).data : [])));
+      if (cacheView && version === campaignSync.version(ownerId)) {
+        await Promise.all(records.filter(record => record.changed).map(record =>
+          cacheVerifiedCampaignRows(ownerId, record.record_date, record.data, record.revision)));
         assertCampaignOwner(ownerId);
-        if (version !== campaignSync.version(ownerId)) return fetchCampaignRecordsRange(startDate, endDate, cacheView);
       }
-      campaignSync.list(ownerId).forEach(entry => {
-        if (entry.date >= startDate && entry.date <= endDate) latestByDate.set(entry.date, { record_date: entry.date, data: entry.rows });
-      });
-      return [...latestByDate.values()].sort((a, b) => a.record_date.localeCompare(b.record_date));
+      if (version !== campaignSync.version(ownerId)) {
+        // Background readers discard superseded results. Foreground loads need a fresh snapshot.
+        if (previous) return [];
+        return fetchCampaignRecordsRange(startDate, endDate, cacheView);
+      }
+      const pending = new Map(campaignSync.list(ownerId).map(entry => [entry.date, entry.rows]));
+      return records.map(record => pending.has(record.record_date)
+        ? { record_date: record.record_date, data: pending.get(record.record_date) } : record);
     }
 
     async function fetchCampaignRowsRange(startDate, endDate) {
@@ -6410,7 +6415,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       const pending = campaignSync.list(currentUser.id);
       setCampaignSyncStatus(pending.length
         ? "รอส่งขึ้นคลาวด์ " + pending.length + " วัน · ข้อมูลสำรองอยู่ในเครื่องนี้"
-        : "บันทึกบนคลาวด์แล้ว · เปิดด้วยบัญชีเดียวกันบนเครื่องอื่นได้");
+        : "บันทึกบนคลาวด์แล้ว · กด “ซิงก์ตอนนี้” เพื่อดูยอดล่าสุดจากเครื่องอื่น");
     }
 
     async function flushCampaignOutbox() {
@@ -6438,17 +6443,39 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       }
     }
 
-    async function refreshCampaignView() {
+    async function refreshCampaignView(reason = "focus") {
       if (!currentUser || campaignRefreshActive || isLoadingRows || campaignUploadActive || document.hidden || dashboardPageEl.hidden) return;
+      const view = loadedCampaignView;
+      const now = Date.now();
+      if (reason !== "online" && now - (view?.checkedAt || 0) < (reason === "activity" ? 300000 : 60000)) return;
       const editing = () => rowsEl.contains(document.activeElement) && document.activeElement?.matches("input, select, textarea");
-      if (editing() || (loadedCampaignView && !campaignViewReadFailed && (dateInput.value !== loadedCampaignView.startDate || rangeEndInput.value !== loadedCampaignView.endDate))) return;
+      const wrongDates = () => view && !campaignViewReadFailed && (dateInput.value !== view.startDate || rangeEndInput.value !== view.endDate);
+      if (editing() || wrongDates()) return;
       const ownerId = currentUser.id;
       const choiceRevision = campaignViewChoiceRevision;
+      const superseded = () => currentUser?.id !== ownerId || choiceRevision !== campaignViewChoiceRevision ||
+        loadedCampaignView !== view || editing() || wrongDates() || campaignUploadActive || isLoadingRows ||
+        document.hidden || dashboardPageEl.hidden;
       campaignRefreshActive = true;
       try {
-        if (!await flushCampaignOutbox()) return;
-        if (currentUser?.id !== ownerId || choiceRevision !== campaignViewChoiceRevision || editing() || campaignUploadActive || isLoadingRows || document.hidden || dashboardPageEl.hidden) return;
-        await loadCurrentView();
+        if (view) view.checkedAt = now;
+        if (!view || campaignSync.list(ownerId).length) {
+          if (!await flushCampaignOutbox() || superseded()) return;
+        }
+        if (!view || campaignViewReadFailed) return await loadCurrentView();
+        const version = campaignSync.version(ownerId);
+        const previous = view.syncVersion === version ? view : { ownerId };
+        const records = await fetchCampaignRecordsRange(view.startDate, view.endDate, true, previous);
+        if (superseded() || version !== campaignSync.version(ownerId) || !records.length) return;
+        if (records.every(record => record.revision && record.revision === view.records?.get(record.record_date)?.revision)) {
+          // History may include dates outside this view. Expire it lazily, without a network request.
+          if (now - view.historyCheckedAt >= 300000) {
+            view.historyCheckedAt = now;
+            supHistory.refresh();
+          }
+          return;
+        }
+        await loadCampaignView(view.startDate, view.endDate, records);
       } catch (error) { console.warn("Automatic campaign refresh failed", error); }
       finally { campaignRefreshActive = false; }
     }
@@ -6485,34 +6512,47 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     }
 
     async function syncAppModulesWithSupabase() {
-      if (!currentUser) return;
-
-      const [officeRecord, dormRecord] = await Promise.all([
-        findCampaignRecord(officeCloudRecordDate),
-        findCampaignRecord(dormCloudRecordDate)
-      ]);
-
-      const remoteOfficeTasks = appModuleValue(officeRecord, "office");
-      const localOfficeTasks = readOfficeTasks();
-      if (Array.isArray(remoteOfficeTasks)) {
-        safeSetLocalStorage(officeTasksStorageKey, JSON.stringify(remoteOfficeTasks));
-      } else if (localOfficeTasks.length) {
-        await saveAppModuleToSupabase(officeCloudRecordDate, "office", localOfficeTasks);
+      const ownerId = currentUser?.id;
+      if (!ownerId || (aiOfficePageEl.hidden && dormPageEl.hidden)) return;
+      const office = !aiOfficePageEl.hidden;
+      const page = office ? aiOfficePageEl : dormPageEl;
+      if (appModuleLoads.has(page)) return;
+      const request = { ownerId };
+      appModuleLoads.set(page, request);
+      // Prevent a delayed initial read from overwriting an edit made while opening this page.
+      page.inert = true;
+      try {
+        const record = await findCampaignRecord(office ? officeCloudRecordDate : dormCloudRecordDate, ownerId);
+        if (appModuleLoads.get(page) !== request || currentUser?.id !== ownerId) return;
+        if (office) {
+          const tasks = appModuleValue(record, "office");
+          if (Array.isArray(tasks)) {
+            safeSetLocalStorage(officeTasksStorageKey, JSON.stringify(tasks));
+          } else {
+            const local = readOfficeTasks();
+            if (local.length) await saveAppModuleToSupabase(officeCloudRecordDate, "office", local);
+          }
+          if (appModuleLoads.get(page) === request) renderOfficeTasks();
+        } else {
+          const saved = appModuleValue(record, "dorm");
+          if (saved && typeof saved === "object") {
+            dormState = normalizeDormState(saved);
+            safeSetLocalStorage(dormStorageKey, JSON.stringify(dormState));
+          } else if (localStorage.getItem(dormStorageKey) !== null) {
+            dormState = readDormState();
+            await saveAppModuleToSupabase(dormCloudRecordDate, "dorm", dormState);
+          }
+          if (appModuleLoads.get(page) === request) renderDormPage();
+        }
+      } catch (error) {
+        if (appModuleLoads.get(page) !== request) return;
+        appModuleLoads.delete(page);
+        const status = office ? officeStatusEl : dormStatusEl;
+        status.textContent = "ยังโหลดข้อมูลจากคลาวด์ไม่ได้ · เปิดหน้านี้อีกครั้งเพื่อลองใหม่";
+        console.warn("Unable to load app data", error);
+      } finally {
+        if (!appModuleLoads.has(page) || appModuleLoads.get(page) === request) page.inert = false;
       }
-
-      const remoteDormState = appModuleValue(dormRecord, "dorm");
-      const hasSavedLocalDorm = localStorage.getItem(dormStorageKey) !== null;
-      if (remoteDormState && typeof remoteDormState === "object") {
-        dormState = normalizeDormState(remoteDormState);
-        safeSetLocalStorage(dormStorageKey, JSON.stringify(dormState));
-      } else if (hasSavedLocalDorm) {
-        dormState = readDormState();
-        await saveAppModuleToSupabase(dormCloudRecordDate, "dorm", dormState);
-      }
-
-      renderOfficeTasks();
-      dormState = dormState || readDormState();
-      renderDormPage();
     }
 
     function applyTheme(theme) {
@@ -7841,9 +7881,10 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       }));
     }
 
-    async function saveRows(dateToSave = selectedDate, rowsToSave = null) {
+    async function saveRows(dateToSave = selectedDate, rowsToSave = null, deferCloud = false) {
       if (isLoadingRows || isRangeView || campaignViewReadFailed || !dateToSave) return;
       const rows = (rowsToSave || getRowsFromDom()).map(normalizeCampaignRow);
+      const revision = ++campaignEditRevision;
       try {
         const ownerId = currentUser?.id;
         if (!ownerId) {
@@ -7855,9 +7896,26 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           showCampaignSyncStatus();
           return;
         }
+        // Persist every edit now. Only the network flush waits for typing to pause.
         campaignSync.enqueue(ownerId, dateToSave, rows);
-        saveStatusEl.textContent = "กำลังบันทึกวันที่ " + dateToSave + "…";
-        if (await flushCampaignOutbox()) saveStatusEl.textContent = "บันทึก Supabase วันที่ " + dateToSave + " แล้ว (" + rows.length + " แถว)";
+        clearTimeout(campaignEditTimer);
+        campaignEditTimer = null;
+        const saving = "กำลังบันทึกวันที่ " + dateToSave + "…";
+        saveStatusEl.textContent = saving;
+        const send = async () => {
+          if (revision === campaignEditRevision) campaignEditTimer = null;
+          if (currentUser?.id !== ownerId || revision !== campaignEditRevision) return;
+          const saved = await flushCampaignOutbox();
+          if (saved && currentUser?.id === ownerId && revision === campaignEditRevision &&
+              selectedDate === dateToSave && !isRangeView && !isLoadingRows && !campaignUploadActive &&
+              !campaignViewReadFailed && saveStatusEl.textContent === saving) {
+            saveStatusEl.textContent = "บันทึก Supabase วันที่ " + dateToSave + " แล้ว (" + rows.length + " แถว)";
+          }
+        };
+        if (deferCloud) {
+          setCampaignSyncStatus("เก็บการแก้ไขในเครื่องแล้ว · รอส่งขึ้นคลาวด์");
+          campaignEditTimer = setTimeout(send, 750);
+        } else await send();
       } catch (error) {
         saveStatusEl.textContent = "บันทึกยังไม่สำเร็จ กรุณาดาวน์โหลด Excel สำรอง: " + (error.message || error);
         setCampaignSyncStatus("ยังไม่ยืนยันยอดบนคลาวด์");
@@ -7898,7 +7956,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return loadCampaignView(startDate, endDate);
     }
 
-    async function loadCampaignView(startDate, endDate) {
+    async function loadCampaignView(startDate, endDate, prepared = null) {
       const dates = eachDateInRange(startDate, endDate);
       if (!dates.length) { saveStatusEl.textContent = "ช่วงวันที่ไม่ถูกต้อง"; return false; }
       const loadToken = ++latestLoadToken;
@@ -7909,16 +7967,14 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       updateEditState();
       saveStatusEl.textContent = "กำลังเรียกยอดที่บันทึกไว้…";
       let chartRowsByDate;
+      let records;
       let readError = null;
       try {
         try {
           if (ownerId) {
-            if (dates.length === 1) chartRowsByDate = [{ date: startDate, rows: await fetchCampaignRows(startDate) }];
-            else {
-              const records = await fetchCampaignRecordsRange(startDate, endDate);
-              const byDate = new Map(records.filter(record => Array.isArray(record.data)).map(record => [record.record_date, record.data]));
-              chartRowsByDate = dates.map(date => ({ date, rows: byDate.get(date) || [] }));
-            }
+            const result = prepared || await fetchCampaignRecordsRange(startDate, endDate);
+            records = new Map(result.map(record => [record.record_date, record]));
+            chartRowsByDate = dates.map(date => ({ date, rows: records.get(date)?.data || [] }));
           } else {
             const store = readDailyStore();
             chartRowsByDate = dates.map(date => ({ date, rows: Array.isArray(store[date]) ? store[date] : [] }));
@@ -7948,7 +8004,9 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         dateInput.value = startDate;
         rangeEndInput.value = endDate;
         if (chartRowsByDate.length) {
-          loadedCampaignView = { ownerId, startDate, endDate };
+          const checkedAt = Date.now();
+          loadedCampaignView = { ownerId, startDate, endDate, records, checkedAt, historyCheckedAt: checkedAt,
+            syncVersion: ownerId ? campaignSync.version(ownerId) : null };
           saveCurrentView(startDate, endDate);
         }
         const unchanged = previousView?.ownerId === ownerId && previousView.startDate === startDate && previousView.endDate === endDate
@@ -8277,7 +8335,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         renderCurrentChart();
       }
       if (options.persist && !isLoadingRows && !isRangeView) {
-        saveRows(selectedDate, rows);
+        saveRows(selectedDate, rows, options.deferCloud);
       }
       restoreActiveField(activeField);
     }
@@ -8343,11 +8401,11 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         <td data-label="จัดการ"><button class="btn danger" type="button" data-delete>ลบ</button></td>
       `;
 
-      tr.querySelectorAll("input:not([data-aff-select]):not([data-sup-id])").forEach((input) => input.addEventListener("input", () => updateAll({ persist: true })));
+      tr.querySelectorAll("input:not([data-aff-select]):not([data-sup-id])").forEach((input) => input.addEventListener("input", () => updateAll({ persist: true, deferCloud: true })));
       tr.querySelector("[data-sup-id]").addEventListener("input", (event) => {
         const rawName = tr.querySelector('[name="name"]');
         rawName.value = AffDashboardVisuals.updateSupName(rawName.value, event.target.value, originalSupParts.productName);
-        updateAll({ persist: true });
+        updateAll({ persist: true, deferCloud: true });
       });
       tr.querySelector("[data-aff-select]").addEventListener("change", () => updateAll());
       ["shopeeIncome", "lazadaIncome", "adCost"].forEach((fieldName) => {
@@ -8357,9 +8415,10 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           input.addEventListener("input", () => { delete input.unroundedAmount; }, { capture: true, once: true });
         }
         input.addEventListener("blur", (event) => {
+          const before = Number(event.target.value);
           event.target.value = fieldName === 'adCost' ? wholeNumberDisplay(event.target.value) : decimalNumberDisplay(event.target.value);
-          // Blur runs before a Copy click; keep rows in place so the clicked SUP stays under the pointer.
-          updateAll({ persist: true });
+          // Formatting alone isn't an edit. Never reorder before a pending Copy click.
+          if (Number(event.target.value) !== before) updateAll({ persist: true, deferCloud: true });
         });
       });
       tr.querySelectorAll("select").forEach((select) => select.addEventListener("change", () => updateAll({ reorder: true, persist: true })));
@@ -8785,6 +8844,38 @@ function exportExcel() {
       });
     });
 
+    function bindCampaignSync() {
+      document.getElementById("syncCampaignNow").addEventListener("click", syncCampaignNow);
+      window.addEventListener("online", () => refreshCampaignView("online"));
+      window.addEventListener("focus", () => refreshCampaignView());
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshCampaignView(); });
+      // User activity replaces polling. An idle dashboard never fetches reports.
+      const onDashboardActivity = () => {
+        if (loadedCampaignView && Date.now() - loadedCampaignView.checkedAt >= 300000 && !campaignEditTimer) {
+          refreshCampaignView("activity");
+        }
+      };
+      for (const event of ["pointerdown", "keydown", "wheel", "pointerover"]) {
+        document.addEventListener(event, onDashboardActivity, { passive: true });
+      }
+      let retryAt = 0, failures = 0, retryOwner = null;
+      campaignSyncRetryTimer = setInterval(async () => {
+        const owner = currentUser?.id;
+        if (owner !== retryOwner) {
+          retryAt = failures = 0;
+          retryOwner = owner;
+        }
+        if (!owner || !campaignSync.list(owner).length) {
+          retryAt = failures = 0;
+          return;
+        }
+        if (campaignEditTimer || !navigator.onLine || Date.now() < retryAt) return;
+        // Back off on a prolonged outage. Explicit sync and reconnect still try immediately.
+        if (await flushCampaignOutbox()) retryAt = failures = 0;
+        else retryAt = Date.now() + Math.min(300000, 30000 * 2 ** Math.min(++failures, 4));
+      }, 30000);
+    }
+
     async function initApp() {
       // Restore unsubmitted files before waiting for network/auth work.
       restoreRememberedCampaignFiles();
@@ -8827,14 +8918,7 @@ function exportExcel() {
       await restoreCampaignView();
       await loadCurrentView();
       showCampaignSyncStatus();
-      document.getElementById("syncCampaignNow").addEventListener("click", syncCampaignNow);
-      window.addEventListener("online", refreshCampaignView);
-      window.addEventListener("focus", refreshCampaignView);
-      document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshCampaignView(); });
-      campaignSyncRetryTimer = setInterval(() => {
-        if (currentUser && campaignSync.list(currentUser.id).length) flushCampaignOutbox();
-      }, 30000);
-      setInterval(refreshCampaignView, 60000);
+      bindCampaignSync();
 
       supabaseClient.auth.onAuthStateChange((event, session) => {
         const previousUserId = currentUser ? currentUser.id : null;
@@ -8870,7 +8954,7 @@ function exportExcel() {
   <script src="app/auto-sync.js" defer></script>
   <script src="app/multi-account.js" defer></script>
   <script src="app/connector-client.js" defer></script>
-  <script src="app/edit-post.js" defer></script>
+  <script src="app/edit-post.js?v=20261230-1" defer></script>
   <script src="app/facebook-publisher.js?v=20261024-page-tabs2" defer></script>
 <script data-aff-facebook>
 (function () {
