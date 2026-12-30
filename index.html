@@ -2850,8 +2850,8 @@ body.dark #dashboardPage .panel-heading h2::before { background:#fb923c;box-shad
  #dashboardPage .panel-heading p { padding-left:0; }
 }
 
-#dashboardPage .campaign-name-cell { min-width:245px; }
-#dashboardPage .campaign-name-copy { grid-template-columns:18px minmax(135px,1fr) 40px; }
+#dashboardPage .campaign-name-cell { min-width:308px; }
+#dashboardPage .campaign-name-copy { grid-template-columns:18px minmax(205px,1fr) 44px; }
 #dashboardPage .aff-product-cell { min-width:190px;max-width:280px; }
 #dashboardPage .aff-product-cell span { display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.6; }
 #dashboardPage input[data-sup-id] { font-family:inherit;font-weight:600; }
@@ -2893,6 +2893,7 @@ body.dark .aff-account-bar .auth-card { background:var(--panel); }
 
 </style>
 <link rel="stylesheet" href="app/edit-post.css">
+  <link rel="stylesheet" href="app/sup-history.css?v=20261230-1">
   <link rel="stylesheet" href="app/facebook-publisher.css?v=20261023-extension1">
   <script data-aff-bundle>
 (function (root) {
@@ -4060,6 +4061,24 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
     </div>
   </dialog>
 
+  <section id="supHistory" role="dialog" aria-labelledby="historyTitle historyName" hidden>
+    <div class="history-heading">
+      <div>
+        <div id="historyTitle">กำไร / ขาดทุนรายวัน</div>
+        <strong id="historyName"></strong>
+      </div>
+      <button type="button" data-history-close aria-label="ปิดยอดรายวัน">×</button>
+    </div>
+    <div class="history-periods" role="group" aria-label="จำนวนวันย้อนหลัง">
+      <button type="button" data-days="7" aria-pressed="true">7 วัน</button>
+      <button type="button" data-days="14" aria-pressed="false">14 วัน</button>
+      <button type="button" data-days="30" aria-pressed="false">30 วัน</button>
+    </div>
+    <div class="history-notice" role="status"></div>
+    <ol class="history-list" tabindex="0" aria-label="ยอดสุทธิแต่ละวัน เรียงจากวันล่าสุด"></ol>
+    <div class="history-foot">ค่าคอม Shopee + Lazada หักค่าแอดของวันนั้น</div>
+  </section>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="app/campaign-sync.js?v=20261029-3"></script>
@@ -4067,6 +4086,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <script src="app/affiliate-imports.js?v=20261228-1"></script>
   <script src="app/campaign-view-store.js?v=20261029-3"></script>
   <script src="app/campaign-ranking.js?v=20261221-1"></script>
+  <script src="app/sup-history.js?v=20261230-1"></script>
   <script>
     const rowsEl = document.getElementById("campaignRows");
     const campaignTotalsRow = document.getElementById("campaignTotalsRow");
@@ -6151,6 +6171,8 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
 
     function updateEditState() {
       const isReadOnly = isRangeView || isLoadingRows || campaignUploadActive || campaignViewReadFailed;
+      if (!loadedCampaignView || campaignUploadActive) supHistory.reset();
+      else if (!isLoadingRows) supHistory.refresh();
       document.body.classList.toggle("range-view-active", isReadOnly);
       const addButton = document.getElementById("addRow");
       const resetButton = document.getElementById("resetRows");
@@ -6303,7 +6325,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       return campaignSync.pending(ownerId, date)?.rows || rows;
     }
 
-    async function fetchCampaignRecordsRange(startDate, endDate) {
+    async function fetchCampaignRecordsRange(startDate, endDate, cacheView = true) {
       const ownerId = currentUser?.id;
       if (!ownerId) return [];
       const version = campaignSync.version(ownerId);
@@ -6317,15 +6339,17 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
         .order("created_at", { ascending: false });
       if (error) throw error;
       assertCampaignOwner(ownerId);
-      if (version !== campaignSync.version(ownerId)) return fetchCampaignRecordsRange(startDate, endDate);
+      if (version !== campaignSync.version(ownerId)) return fetchCampaignRecordsRange(startDate, endDate, cacheView);
       const latestByDate = new Map();
       (data || []).forEach((record) => {
         if (!latestByDate.has(record.record_date)) latestByDate.set(record.record_date, record);
       });
-      await Promise.all(eachDateInRange(startDate, endDate).map(date =>
-        cacheVerifiedCampaignRows(ownerId, date, Array.isArray(latestByDate.get(date)?.data) ? latestByDate.get(date).data : [])));
-      assertCampaignOwner(ownerId);
-      if (version !== campaignSync.version(ownerId)) return fetchCampaignRecordsRange(startDate, endDate);
+      if (cacheView) {
+        await Promise.all(eachDateInRange(startDate, endDate).map(date =>
+          cacheVerifiedCampaignRows(ownerId, date, Array.isArray(latestByDate.get(date)?.data) ? latestByDate.get(date).data : [])));
+        assertCampaignOwner(ownerId);
+        if (version !== campaignSync.version(ownerId)) return fetchCampaignRecordsRange(startDate, endDate, cacheView);
+      }
       campaignSync.list(ownerId).forEach(entry => {
         if (entry.date >= startDate && entry.date <= endDate) latestByDate.set(entry.date, { record_date: entry.date, data: entry.rows });
       });
@@ -8293,7 +8317,10 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
           <div class="campaign-name-copy">
             <input type="checkbox" data-aff-select checked aria-label="Select SUP">
             <input name="name" type="hidden" value="${escapeAttr(row.name)}">
-            <input data-sup-id value="${escapeAttr(AffDashboardVisuals.splitSupName(row.name).supId)}" title="${escapeAttr(AffDashboardVisuals.splitSupName(row.name).supId)}" aria-label="SUP ID">
+            <div class="sup-history-anchor">
+              <input data-sup-id value="${escapeAttr(originalSupParts.supId)}" aria-label="SUP ID">
+              <button type="button" data-sup-history aria-label="ดูยอดรายวัน ${escapeAttr(originalSupParts.supId)}" aria-controls="supHistory" aria-haspopup="dialog" aria-expanded="false">รายวัน</button>
+            </div>
             <button class="copy-name-btn" type="button" data-copy-campaign-name title="Copy SUP ID" aria-label="Copy SUP ID">⧉</button>
           </div>
         </td>
@@ -8315,7 +8342,6 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       tr.querySelector("[data-sup-id]").addEventListener("input", (event) => {
         const rawName = tr.querySelector('[name="name"]');
         rawName.value = AffDashboardVisuals.updateSupName(rawName.value, event.target.value, originalSupParts.productName);
-        event.target.title = event.target.value;
         updateAll({ persist: true });
       });
       tr.querySelector("[data-aff-select]").addEventListener("change", () => updateAll());
@@ -8465,6 +8491,26 @@ function exportExcel() {
 
     document.querySelectorAll("[data-view-mode]").forEach((button) => {
       button.addEventListener("click", () => setViewMode(button.dataset.viewMode));
+    });
+
+    const supHistory = AffSupHistory.bind({
+      rowsEl, panel: document.getElementById("supHistory"),
+      splitSupName: AffDashboardVisuals.splitSupName, calculate,
+      getView() {
+        if (!loadedCampaignView || loadedCampaignView.ownerId !== (currentUser?.id || null) ||
+            campaignUploadActive || dashboardPageEl.hidden) return null;
+        return { ...loadedCampaignView, days: currentChartRowsByDate, offline: campaignViewReadFailed,
+          version: campaignSync.version(loadedCampaignView.ownerId) };
+      },
+      async readRange(start, end, ownerId) {
+        if (ownerId) {
+          assertCampaignOwner(ownerId);
+          // History only keeps compact daily totals in memory, never full reports on disk.
+          return fetchCampaignRecordsRange(start, end, false);
+        }
+        const store = readDailyStore();
+        return eachDateInRange(start, end).map(date => ({ record_date: date, data: store[date] || [] }));
+      }
     });
 
     AffCampaignRanking.bind((nextSort) => {
