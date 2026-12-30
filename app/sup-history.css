@@ -43,7 +43,7 @@ body.dark #dashboardPage [data-sup-history] {
   position: fixed;
   z-index: 1100;
   width: min(470px, calc(100vw - 20px));
-  max-height: min(534px, calc(100dvh - 20px));
+  max-height: min(628px, calc(100dvh - 20px));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -78,6 +78,28 @@ body.dark #dashboardPage [data-sup-history] {
 }
 .history-periods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: 12px; background: var(--bg); }
 #supHistory button:hover { border-color: #a78bfa; }
+.history-summary:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  flex: none;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.history-summary > div {
+  padding: 6px 2px;
+  border-radius: 11px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.history-summary span { display: block; line-height: 1.25; }
+.history-summary b { font-size: 21px; font-weight: 750; }
+.history-active { color: #6d28d9; }
+body.dark .history-active { color: #c4b5fd; }
+.history-gain { color: var(--good); }
+.history-loss { color: var(--bad); }
 .history-notice:empty, .history-scroll:has(.history-list:empty) { display: none; }
 .history-scroll {
   overflow-y: auto;
@@ -125,7 +147,13 @@ body.dark #dashboardPage [data-sup-history] {
 .history-list li strong, .history-roi { text-align: right; font-size: 16px; overflow-wrap: anywhere; }
 .history-roi { font-size: 14px; }
 .history-roi[title] { color: var(--muted); }
-.history-foot { border-top: 1px solid var(--line); padding-top: 10px; text-align: center; }
+.history-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; border-top: 1px solid var(--line); padding-top: 8px; text-align: center; }
+@media (max-height: 540px) {
+  #supHistory { gap: 6px; padding-block: 10px; }
+  .history-summary > div { padding-block: 3px; }
+  .history-summary span { display: inline-block; }
+  .history-summary b { font-size: 16px; }
+}
 @media (max-width: 470px) {
   #supHistory { padding: 12px; }
   .history-columns, .history-list li {

@@ -147,14 +147,17 @@ function ui(readRange) {
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app/sup-history.js'), 'utf8'), box);
   const rowsEl = element(), panel = element(), name = element(), list = element(), notice = element(), close = element();
+  const summary = element();
+  const counters = ['active', 'gain', 'loss'].map(historyCount => ({ ...element(), dataset: { historyCount } }));
+  summary.append(...counters);
   list.parentElement = element();
   const periods = ['7', '14', '30'].map(days => ({ ...element(), dataset: { days } }));
-  panel.append(close, list, ...periods);
+  panel.append(close, summary, list, ...periods);
   Object.assign(panel, { hidden: true, offsetWidth: 470, offsetHeight: 500,
     querySelector: selector => ({
-      '#historyName': name, '.history-list': list, '.history-notice': notice, '[data-history-close]': close
+      '#historyName': name, '.history-list': list, '.history-notice': notice, '.history-summary': summary, '[data-history-close]': close
     })[selector],
-    querySelectorAll: () => periods
+    querySelectorAll: selector => selector === '[data-history-count]' ? counters : periods
   });
   function makeRow(value) {
     const anchor = element(), button = element(), input = element();
@@ -168,10 +171,69 @@ function ui(readRange) {
   }
   const current = { ...view };
   const controller = box.AffSupHistory.bind({ ...options, readRange, rowsEl, panel, getView: () => current });
-  return { controller, current, document, window, panel, list, name, periods, rowsEl, close, clock,
+  return { controller, current, document, window, panel, list, name, periods, rowsEl, close, clock, summary, notice,
+    counts: () => counters.map(c => c.textContent),
     first: makeRow('ONE'), second: makeRow('TWO') };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('summary follows the selected period, counts each SUP once per day and reuses the daily reads', async () => {
+  const dates = history.datesEnding(view.endDate, 30);
+  const data = [-56.98, -40.79, 85.12, -195.70, -192.89, -104.97, 18.83]
+    .map((net, i) => record(dates[i], row('one', 200 + net, 200), row('two', 90, 40)));
+  data.push(record(dates[7], row('one', 55, 45), row('ONE', 0, 9)),
+    record(dates[8], row('one', 50.004, 50)),
+    record(dates[9], row('one', 0, 0)),
+    record(dates[14], row('one', 0, 10)));
+  let reads = 0;
+  const h = ui(async (start, end) => {
+    reads++;
+    return data.filter(d => d.record_date >= start && d.record_date <= end);
+  });
+  h.rowsEl.emit('click', { target: h.first.button });
+  await settle();
+  assert.equal(h.summary.hidden, false);
+  assert.deepEqual(h.counts(), ['7', '2', '5']);
+  h.periods[1].emit('click');
+  assert.deepEqual(h.counts(), ['—', '—', '—']);
+  await settle();
+  assert.deepEqual(h.counts(), ['9', '3', '5']);
+  assert.match(h.notice.textContent, /เท่าทุน 1 วัน/);
+  h.periods[2].emit('click');
+  await settle();
+  assert.deepEqual(h.counts(), ['10', '3', '6']);
+  h.periods[0].emit('click');
+  await settle();
+  assert.deepEqual(h.counts(), ['7', '2', '5']);
+  h.rowsEl.emit('click', { target: h.second.button });
+  await settle();
+  assert.deepEqual(h.counts(), ['7', '7', '0']);
+  h.close.emit('click');
+  assert.equal(h.summary.hidden, true);
+  assert.deepEqual(h.counts(), ['—', '—', '—']);
+  assert.equal(reads, 3);
+});
+
+test('summary distinguishes missing, unavailable, commission-only, break-even, and zero-spend placeholder dates', async () => {
+  const h = ui(async () => { throw Error('offline'); });
+  h.rowsEl.emit('click', { target: h.first.button });
+  await settle();
+  assert.deepEqual(h.counts(), ['—', '—', '—']);
+  assert.match(h.notice.textContent, /โหลดยอดไม่ครบ/);
+  h.current.days = [
+    { date: '2026-12-29', rows: [row('ONE', 0, 0)] },
+    { date: '2026-12-28', rows: [row('one', 0, 25)] },
+    { date: '2026-12-27', rows: [row('one', 50, 0)] },
+    { date: '2026-12-26', rows: [row('one', 49.996, 50)] },
+    { date: '2026-12-25', rows: [] }
+  ];
+  h.periods[0].emit('click');
+  await settle();
+  assert.deepEqual(h.counts(), ['2', '1', '1']);
+  assert.match(h.notice.textContent, /โหลดยอดไม่ครบ/);
+  assert.match(h.notice.textContent, /เท่าทุน 1 วัน/);
+  assert.match(h.notice.textContent, /ไม่มีค่าแอด 1 วัน/);
+});
 
 test('hover preview skips pass-throughs, pins on tap, switches days and closes on Escape', async () => {
   const h = ui(async () => [record(view.endDate, row('one', 11, 1))]);
@@ -215,6 +277,7 @@ test('slow reads cannot replace the next SUP or reveal results after changing ac
   resolve([record(view.endDate, row('one', 11, 1), row('two', 2, 10))]);
   await settle();
   assert.equal(h.name.textContent, 'TWO');
+  assert.deepEqual(h.counts(), ['1', '0', '1']);
   assert.equal(h.list.children[0].className, 'loss');
   assert.equal(h.list.children[0].children[2].textContent, '-฿8.00');
   assert.equal(h.list.children[0].children[3].textContent, '-80.00%');

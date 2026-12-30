@@ -17,13 +17,36 @@
     return Array.from({ length }, (_, i) => new Date(end - i * 86400000).toISOString().slice(0, 10));
   }
 
+  // Round once, at the end of the day. Counts and labels must use the same precision.
+  function dailyCents(amount) {
+    return Math.round(Number((Math.abs(amount) * 100).toFixed(6))) * Math.sign(amount);
+  }
+
   function display(amount) {
     if (amount === null) return ["missing", "ไม่มีรายการ", "—"];
     if (!Number.isFinite(amount)) return ["unknown", "โหลดไม่ได้", "—"];
-    // Round once, at the end of the day, even for sub-satang commissions.
-    const cents = Math.round(Number((Math.abs(amount) * 100).toFixed(6))) * Math.sign(amount);
+    const cents = dailyCents(amount);
     if (!cents) return ["even", "เท่าทุน", baht.format(0)];
     return [cents > 0 ? "gain" : "loss", cents > 0 ? "กำไร" : "ขาดทุน", baht.format(cents / 100)];
+  }
+
+  function countDays(days) {
+    const counts = { active: 0, gain: 0, loss: 0, even: 0, withoutSpend: 0, unavailable: 0 };
+    // The source provides one aggregate per date, even for a SUP shared by several campaigns.
+    for (const { amount, hasSpend } of days) {
+      if (amount === null) continue;
+      if (!Number.isFinite(amount)) {
+        counts.unavailable++;
+        continue;
+      }
+      if (hasSpend) counts.active++;
+      const cents = dailyCents(amount);
+      if (cents > 0) counts.gain++;
+      else if (cents < 0) counts.loss++;
+      else if (hasSpend) counts.even++;
+      if (cents && !hasSpend) counts.withoutSpend++;
+    }
+    return counts;
   }
 
   function createSource({ readRange, splitSupName, calculate }) {
@@ -78,7 +101,7 @@
         if (!day) return { date, amount: totals ? null : undefined, roi: null };
         const amount = Number.isFinite(day.profit) ? day.profit : undefined;
         const roi = amount !== undefined && day.cost > 0 ? amount / day.cost : null;
-        return { date, amount, roi };
+        return { date, amount, roi, hasSpend: day.cost > 0 };
       }));
     }
     return { load, clear() { cache = new Map(); } };
@@ -90,6 +113,8 @@
     const name = panel.querySelector("#historyName");
     const list = panel.querySelector(".history-list");
     const notice = panel.querySelector(".history-notice");
+    const summary = panel.querySelector(".history-summary");
+    const counters = panel.querySelectorAll("[data-history-count]");
     const closeButton = panel.querySelector("[data-history-close]");
     const periods = panel.querySelectorAll("[data-days]");
     let active, enterTimer, leaveTimer;
@@ -103,6 +128,8 @@
       const button = active?.button;
       active = null;
       panel.hidden = true;
+      summary.hidden = true;
+      for (const counter of counters) counter.textContent = "—";
       list.replaceChildren();
       name.textContent = "";
       button?.setAttribute("aria-expanded", "false");
@@ -154,6 +181,9 @@
       const sup = active.input.value.trim();
       name.textContent = sup || "ยังไม่มีชื่อ SUP";
       for (const button of periods) button.setAttribute("aria-pressed", String(+button.dataset.days === length));
+      summary.hidden = !sup;
+      for (const counter of counters) counter.textContent = "—";
+      list.replaceChildren();
       notice.textContent = sup ? "กำลังโหลดยอดรายวัน…" : "กรอกชื่อ SUP ก่อนดูยอดย้อนหลัง";
       position();
       if (!sup) return;
@@ -162,8 +192,16 @@
       const latest = getView();
       if (!latest || latest.ownerId !== active.owner || latest.endDate !== endDate ||
           !active.anchor.isConnected || active.input.value.trim() !== sup) return close();
-      notice.textContent = days.some(day => day.amount === undefined)
-        ? "โหลดยอดไม่ครบ กดช่วงวันเพื่อลองอีกครั้ง" : view.offline ? "กำลังแสดงยอดที่จำไว้ในเครื่อง" : "";
+      const counts = countDays(days);
+      for (const counter of counters) {
+        counter.textContent = counts.unavailable === days.length ? "—" : String(counts[counter.dataset.historyCount]);
+      }
+      const notes = [];
+      if (counts.unavailable) notes.push("โหลดยอดไม่ครบ นับเฉพาะวันที่โหลดได้ กดช่วงวันเพื่อลองอีกครั้ง");
+      else if (view.offline) notes.push("กำลังแสดงยอดที่จำไว้ในเครื่อง");
+      if (counts.even) notes.push("เปิดแอดแล้วเท่าทุน " + counts.even + " วัน");
+      if (counts.withoutSpend) notes.push("รวมผลสุทธิของวันที่ไม่มีค่าแอด " + counts.withoutSpend + " วัน");
+      notice.textContent = notes.join(" · ");
       list.replaceChildren(...days.map(dayRow));
       list.parentElement.scrollTop = 0;
       position();
@@ -255,7 +293,7 @@
     };
   }
 
-  const api = { datesEnding, display, createSource, bind };
+  const api = { datesEnding, display, countDays, createSource, bind };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.AffSupHistory = api;
 })(typeof globalThis === "object" ? globalThis : this);
