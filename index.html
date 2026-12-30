@@ -2893,7 +2893,7 @@ body.dark .aff-account-bar .auth-card { background:var(--panel); }
 
 </style>
 <link rel="stylesheet" href="app/edit-post.css">
-  <link rel="stylesheet" href="app/sup-history.css?v=20261230-1">
+  <link rel="stylesheet" href="app/sup-history.css?v=20261230-2">
   <link rel="stylesheet" href="app/facebook-publisher.css?v=20261023-extension1">
   <script data-aff-bundle>
 (function (root) {
@@ -4064,7 +4064,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <section id="supHistory" role="dialog" aria-labelledby="historyTitle historyName" hidden>
     <div class="history-heading">
       <div>
-        <div id="historyTitle">กำไร / ขาดทุนรายวัน</div>
+        <div id="historyTitle">กำไร / ขาดทุนรายวัน และ ROI</div>
         <strong id="historyName"></strong>
       </div>
       <button type="button" data-history-close aria-label="ปิดยอดรายวัน">×</button>
@@ -4075,8 +4075,13 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
       <button type="button" data-days="30" aria-pressed="false">30 วัน</button>
     </div>
     <div class="history-notice" role="status"></div>
-    <ol class="history-list" tabindex="0" aria-label="ยอดสุทธิแต่ละวัน เรียงจากวันล่าสุด"></ol>
-    <div class="history-foot">ค่าคอม Shopee + Lazada หักค่าแอดของวันนั้น</div>
+    <div class="history-scroll" tabindex="0" role="region" aria-label="ยอดสุทธิและ ROI รายวัน เรียงจากวันล่าสุด">
+      <div class="history-columns" aria-hidden="true">
+        <span>วันที่</span><span>สถานะ</span><span>ยอดสุทธิ</span><span>ROI</span>
+      </div>
+      <ol class="history-list"></ol>
+    </div>
+    <div class="history-foot">ROI = กำไรสุทธิ ÷ ค่าแอดของวันนั้น × 100</div>
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -4086,7 +4091,7 @@ body.dark .fb-badge,body.dark .fb-setup a,body.dark .fb-item-buttons a { color:#
   <script src="app/affiliate-imports.js?v=20261228-1"></script>
   <script src="app/campaign-view-store.js?v=20261029-3"></script>
   <script src="app/campaign-ranking.js?v=20261221-1"></script>
-  <script src="app/sup-history.js?v=20261230-1"></script>
+  <script src="app/sup-history.js?v=20261230-2"></script>
   <script>
     const rowsEl = document.getElementById("campaignRows");
     const campaignTotalsRow = document.getElementById("campaignTotalsRow");

@@ -5,6 +5,9 @@
   const baht = new Intl.NumberFormat("th-TH", {
     style: "currency", currency: "THB", signDisplay: "exceptZero"
   });
+  const percent = new Intl.NumberFormat("th-TH", {
+    style: "percent", signDisplay: "exceptZero", minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
   const dateLabel = new Intl.DateTimeFormat("th-TH-u-ca-gregory", {
     day: "numeric", month: "short", year: "numeric", timeZone: "UTC"
   });
@@ -34,8 +37,12 @@
       for (const row of rows) {
         const id = key(row.platform === "Live สด" ? "Live สด" : splitSupName(row.name).supId);
         if (!id) continue;
-        const net = calculate(row).profit;
-        totals.set(id, (totals.get(id) ?? 0) + net);
+        // Aggregate before dividing so split campaigns use the full day's ad spend.
+        const { profit, totalCost } = calculate(row);
+        const day = totals.get(id) || { profit: 0, cost: 0 };
+        day.profit += profit;
+        day.cost += totalCost;
+        totals.set(id, day);
       }
       indexed.set(rows, totals);
       return totals;
@@ -67,8 +74,11 @@
       return Promise.all(dates.map(async date => {
         const totals = visible.has(date) ? index(visible.get(date)) : await cache.get(date);
         // No record, a genuine zero and a failed request are three different states.
-        const amount = !totals ? undefined : totals.has(id) ? totals.get(id) : null;
-        return { date, amount: amount === null || Number.isFinite(amount) ? amount : undefined };
+        const day = totals?.get(id);
+        if (!day) return { date, amount: totals ? null : undefined, roi: null };
+        const amount = Number.isFinite(day.profit) ? day.profit : undefined;
+        const roi = amount !== undefined && day.cost > 0 ? amount / day.cost : null;
+        return { date, amount, roi };
       }));
     }
     return { load, clear() { cache = new Map(); } };
@@ -113,7 +123,7 @@
       panel.style.top = Math.round(Math.max(10, Math.min(y, h - height - 10))) + "px";
     }
 
-    function dayRow({ date, amount }) {
+    function dayRow({ date, amount, roi }) {
       const [state, label, value] = display(amount);
       const item = document.createElement("li");
       item.className = state;
@@ -124,7 +134,15 @@
       status.textContent = label;
       const net = document.createElement("strong");
       net.textContent = value;
-      item.append(time, status, net);
+      const rate = document.createElement("b");
+      rate.className = "history-roi";
+      rate.textContent = Number.isFinite(roi) ? percent.format(roi) : "—";
+      rate.setAttribute("aria-label", "ROI " + rate.textContent);
+      if (roi === null && Number.isFinite(amount)) {
+        rate.title = "ไม่มีค่าแอดสำหรับคำนวณ ROI";
+        rate.setAttribute("aria-label", rate.title);
+      }
+      item.append(time, status, net, rate);
       return item;
     }
 
@@ -147,7 +165,7 @@
       notice.textContent = days.some(day => day.amount === undefined)
         ? "โหลดยอดไม่ครบ กดช่วงวันเพื่อลองอีกครั้ง" : view.offline ? "กำลังแสดงยอดที่จำไว้ในเครื่อง" : "";
       list.replaceChildren(...days.map(dayRow));
-      list.scrollTop = 0;
+      list.parentElement.scrollTop = 0;
       position();
     }
 

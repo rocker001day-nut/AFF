@@ -36,7 +36,21 @@ test('use original daily rows, including same SUP variants, ad-only days and bot
   const source = history.createSource({ ...options, readRange: () => assert.fail('already loaded') });
   const result = await source.load({ ...view, days }, 'Sup1', 4);
   assert.deepEqual(result.map(d => d.amount), [90, -45.25, null, 0]);
+  assert.deepEqual(result.map(d => d.roi), [90 / 41, -1, null, null]);
   assert.deepEqual(days, original);
+});
+
+test('daily ROI uses all unrounded commission and costs and never averages row percentages', async () => {
+  const source = history.createSource({ ...options, readRange: async () => [
+    record('2026-12-29', row('abc', 40, 20), row('ABC', 65, 80), row('ABC', 0, 0, 5)),
+    record('2026-12-28', row('abc', 80.004, 80)),
+    record('2026-12-27', row('abc', 0, 90, 90)),
+    record('2026-12-26', row('abc', 200, 0))
+  ] });
+  const days = await source.load(view, 'abc', 5);
+  assert.equal(days[0].roi, 0.1);
+  assert.ok(Math.abs(days[1].roi - 0.00005) < 1e-12);
+  assert.deepEqual(days.slice(2).map(d => d.roi), [0, null, null]);
 });
 
 test('format signed baht, round once at the daily total, distinguish zero from no data and failed reads', async () => {
@@ -132,9 +146,10 @@ function ui(readRange) {
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app/sup-history.js'), 'utf8'), box);
   const rowsEl = element(), panel = element(), name = element(), list = element(), notice = element(), close = element();
+  list.parentElement = element();
   const periods = ['7', '14', '30'].map(days => ({ ...element(), dataset: { days } }));
   panel.append(close, list, ...periods);
-  Object.assign(panel, { hidden: true, offsetWidth: 374, offsetHeight: 470,
+  Object.assign(panel, { hidden: true, offsetWidth: 470, offsetHeight: 500,
     querySelector: selector => ({
       '#historyName': name, '.history-list': list, '.history-notice': notice, '[data-history-close]': close
     })[selector],
@@ -172,7 +187,8 @@ test('hover preview skips pass-throughs, pins on tap, switches days and closes o
   assert.equal(h.list.children.length, 7);
   assert.equal(h.list.children[0].className, 'gain');
   assert.equal(h.list.children[0].children[2].textContent, '+฿10.00');
-  assert.equal(h.panel.style.top, '240px');
+  assert.equal(h.list.children[0].children[3].textContent, '+1,000.00%');
+  assert.equal(h.panel.style.top, '210px');
   h.rowsEl.emit('click', { target: h.first.button });
   h.rowsEl.emit('pointerout', hover);
   h.clock();
@@ -200,6 +216,7 @@ test('slow reads cannot replace the next SUP or reveal results after changing ac
   assert.equal(h.name.textContent, 'TWO');
   assert.equal(h.list.children[0].className, 'loss');
   assert.equal(h.list.children[0].children[2].textContent, '-฿8.00');
+  assert.equal(h.list.children[0].children[3].textContent, '-80.00%');
   assert.equal(h.first.button.attrs['aria-expanded'], 'false');
   h.periods[1].emit('click');
   h.current.ownerId = 'b';
@@ -207,6 +224,23 @@ test('slow reads cannot replace the next SUP or reveal results after changing ac
   assert.equal(h.panel.hidden, true);
   assert.equal(h.list.children.length, 0);
   assert.equal(h.name.textContent, '');
+});
+
+test('the ROI column distinguishes zero return, no spend, ad-only and missing days', async () => {
+  const h = ui(async () => [
+    record('2026-12-29', row('one', 100, 100)),
+    record('2026-12-28', row('one', 50, 0)),
+    record('2026-12-27', row('one', 0, 50)),
+    record('2026-12-26', row('one', 200.5, 75))
+  ]);
+  h.rowsEl.emit('click', { target: h.first.button });
+  await settle();
+  const rates = h.list.children.map(item => item.children[3]);
+  assert.deepEqual(rates.map(rate => rate.textContent), ['0.00%', '—', '-100.00%', '+167.33%', '—', '—', '—']);
+  assert.match(rates[1].title, /ไม่มีค่าแอด/);
+  assert.equal(rates[4].title, undefined);
+  assert.equal(h.list.children[1].children[2].textContent, '+฿50.00');
+  assert.equal(rates[3].attrs['aria-label'], 'ROI +167.33%');
 });
 
 test('guest history reads only local days and signed-in history requests only the active owner', async () => {
